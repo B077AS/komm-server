@@ -3,6 +3,7 @@ package com.kommserver.websocket.managers;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kommserver.websocket.ReconnectScheduler;
+import com.kommserver.websocket.SerializedSession;
 import com.kommserver.websocket.interfaces.HubInboundMessageHandler;
 import com.kommserver.websocket.messages.WsMessageType;
 import com.kommserver.websocket.senders.HubMessageSender;
@@ -38,7 +39,8 @@ public class HubSessionManager extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
-        hubMessageSender.setSession(session);
+        // Voice updates and proxy responses are sent from several threads at once.
+        hubMessageSender.setSession(new SerializedSession(session));
         reconnectScheduler.resetFlag();
         log.info("Hub WS session open: {}", session.getId());
     }

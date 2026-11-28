@@ -22,6 +22,9 @@ import java.util.Base64;
 @RequiredArgsConstructor
 public class HubConnector {
 
+    /** The sync recap grows with the member count (roughly 200 characters a member). */
+    private static final int MAX_HUB_MESSAGE_CHARS = 64 * 1024 * 1024;
+
     private final InstallationRepository installationRepository;
     private final HubSessionManager hubSessionManager;
     private final ReconnectScheduler reconnectScheduler;
@@ -58,7 +61,7 @@ public class HubConnector {
         headers.add("X-Server-Version", appVersionProvider.getVersion());
 
         StandardWebSocketClient client = new StandardWebSocketClient();
-        client.execute(hubSessionManager, headers, URI.create(hubWsUrl))
+        client.execute(new PartialTextHandler(hubSessionManager, MAX_HUB_MESSAGE_CHARS), headers, URI.create(hubWsUrl))
                 .thenAccept(s -> {
                     this.session = s;
                     log.info("Connected to hub at {}", hubWsUrl);
