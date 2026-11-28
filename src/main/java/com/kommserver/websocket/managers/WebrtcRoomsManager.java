@@ -131,7 +131,7 @@ public class WebrtcRoomsManager {
     }
 
     public void broadcastToChannel(UUID serverId, UUID channelId, WsMessage message) {
-        String json = gson.toJson(message);
+        TextMessage json = new TextMessage(gson.toJson(message));
         registry
                 .getOrDefault(serverId, Map.of())
                 .getOrDefault(channelId, Map.of())
@@ -139,7 +139,7 @@ public class WebrtcRoomsManager {
                     WebSocketSession s = entry.getSession();
                     if (s.isOpen()) {
                         try {
-                            s.sendMessage(new TextMessage(json));
+                            s.sendMessage(json);
                         } catch (Exception e) {
                             log.error("Failed to broadcast to session={}", s.getId(), e);
                         }
