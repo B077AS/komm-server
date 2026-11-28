@@ -40,10 +40,12 @@ public class ClientMessageSender {
 
     public void broadcastToServer(UUID serverId, String message) {
         Map<UUID, WebSocketSession> bucket = serverSessions.getOrDefault(serverId, Map.of());
+        // One message object for everyone: its byte form is worked out once, however many receive it.
+        TextMessage text = new TextMessage(message);
         bucket.values().forEach(s -> {
             if (s.isOpen()) {
                 try {
-                    s.sendMessage(new TextMessage(message));
+                    s.sendMessage(text);
                 } catch (Exception e) {
                     log.error("Failed to broadcast to session={}", s.getId(), e);
                 }
@@ -53,13 +55,14 @@ public class ClientMessageSender {
 
     public void broadcastToServerExcept(UUID serverId, UUID excludedUserId, String message) {
         Map<UUID, WebSocketSession> bucket = serverSessions.getOrDefault(serverId, Map.of());
+        TextMessage text = new TextMessage(message);
         bucket.entrySet().stream()
                 .filter(entry -> !entry.getKey().equals(excludedUserId))
                 .map(Map.Entry::getValue)
                 .forEach(s -> {
                     if (s.isOpen()) {
                         try {
-                            s.sendMessage(new TextMessage(message));
+                            s.sendMessage(text);
                         } catch (Exception e) {
                             log.error("Failed to broadcast to session={}", s.getId(), e);
                         }
