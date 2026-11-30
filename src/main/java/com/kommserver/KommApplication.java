@@ -19,8 +19,6 @@ public class KommApplication {
 		Locale.setDefault(Locale.ENGLISH);
 		DataDir.init();
 		ReadyMarker.clear();
-		// Before Spring: a new installation is activated with the hub first, so the hub's certificate and ports are on
-		// disk when Tomcat is configured and the first start is already HTTPS on the right port.
 		PreBootActivation.run();
 		SpringApplication.run(KommApplication.class, args);
 	}

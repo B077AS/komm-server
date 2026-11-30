@@ -17,7 +17,7 @@ import com.kommserver.websocket.managers.WebrtcRoomsManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -45,7 +45,7 @@ public class AnimeWaifuBot implements BotBehavior {
     private static final Duration COOLDOWN = Duration.ofSeconds(20);
     private static final double DEFAULT_SPAWN_CHANCE_PERCENT = 2.0;
 
-    private final RestTemplate restTemplate;
+    private final RestClient restClient;
     private final MessageService messageService;
     private final ClientMessageSender clientMessageSender;
     private final WebrtcRoomsManager webrtcRoomsManager;
@@ -94,7 +94,10 @@ public class AnimeWaifuBot implements BotBehavior {
     private String fetchWaifuImageUrl(boolean sfwOnly) {
         try {
             String url = sfwOnly ? IMAGES_ENDPOINT + "&is_nsfw=false" : IMAGES_ENDPOINT;
-            String body = restTemplate.getForObject(url, String.class);
+            String body = restClient.get()
+                    .uri(url)
+                    .retrieve()
+                    .body(String.class);
             if (body == null) return null;
 
             JsonObject root = JsonParser.parseString(body).getAsJsonObject();
