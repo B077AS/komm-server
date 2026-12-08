@@ -134,6 +134,45 @@ public class ChannelController {
         }
     }
 
+    /**
+     * A slice of the channel's history, oldest → newest, with {@code hasOlder} / {@code hasNewer}.
+     * At most one of {@code before} / {@code after} / {@code around} (message ids); none = the newest page.
+     * {@code around} includes the message itself, roughly centred in the slice.
+     */
+    @GetMapping("/{channelId}/messages")
+    public ResponseEntity<?> getMessageWindow(@PathVariable UUID channelId,
+                                              @RequestParam(required = false) UUID before,
+                                              @RequestParam(required = false) UUID after,
+                                              @RequestParam(required = false) UUID around,
+                                              @RequestParam(defaultValue = "50") int limit) {
+        try {
+            UUID serverId = securityUtil.getCurrentServerId();
+            UUID userId = securityUtil.getCurrentUserId();
+            if (userId == null) {
+                return ErrorResponse.of(HttpStatus.UNAUTHORIZED, "Not authenticated");
+            }
+            int anchors = (before != null ? 1 : 0) + (after != null ? 1 : 0) + (around != null ? 1 : 0);
+            if (anchors > 1) {
+                return ErrorResponse.of(HttpStatus.BAD_REQUEST, "Use only one of before, after, around");
+            }
+            if (channelService.getChannelById(serverId, channelId).isEmpty()) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+            }
+            if (!permissionService.hasInChannel(userId, serverId, channelId, Permission.VIEW_CHANNEL)) {
+                return ErrorResponse.of(HttpStatus.FORBIDDEN, "Missing permission: VIEW_CHANNEL");
+            }
+            limit = Math.clamp(limit, 1, 100);
+            var window = messageService.getWindow(channelId, before, after, around, limit, userId);
+            if (window == null) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Message not found in this channel");
+            }
+            return ResponseEntity.ok(window);
+        } catch (Exception e) {
+            log.error("Failed to retrieve message window for channel {}: {}", channelId, e.getMessage(), e);
+            return ErrorResponse.of(HttpStatus.INTERNAL_SERVER_ERROR, "Error: " + e.getMessage());
+        }
+    }
+
     @PutMapping("/reorder")
     public ResponseEntity<?> reorderChannels(@RequestBody List<UUID> channelIds) {
         try {
