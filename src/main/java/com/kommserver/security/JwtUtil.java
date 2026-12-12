@@ -4,6 +4,7 @@ import com.kommserver.config.DataDir;
 import com.kommserver.model.db.Installation;
 import com.kommserver.repository.InstallationRepository;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -146,6 +147,18 @@ public class JwtUtil {
                 .getPayload();
     }
 
+    /**
+     * A token that may open the API or the WebSocket. Refresh and connect tokens are signed with the
+     * same key, so the signature alone is not enough: the {@code type} claim has to say "access".
+     */
+    public Claims validateAccessToken(String token) {
+        Claims claims = validateLocalToken(token);
+        if (!TokenType.ACCESS.name().equalsIgnoreCase(claims.get("type", String.class))) {
+            throw new JwtException("Not an access token");
+        }
+        return claims;
+    }
+
     public Claims validateHubToken(String token) {
         requireHubPublicKey();
         return Jwts.parser()
@@ -156,12 +169,12 @@ public class JwtUtil {
     }
 
     public UUID extractUserId(String token) {
-        Claims claims = validateLocalToken(token);
+        Claims claims = validateAccessToken(token);
         return UUID.fromString(claims.get("userId", String.class));
     }
 
     public UUID extractServerId(String token) {
-        Claims claims = validateLocalToken(token);
+        Claims claims = validateAccessToken(token);
         return UUID.fromString(claims.get("serverId", String.class));
     }
 
