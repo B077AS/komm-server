@@ -143,14 +143,19 @@ public class MessageService {
         ordered.addAll(newer);
 
         return MessageWindowResponse.builder()
-                .messages(toPayloads(ordered, viewerId))
+                .messages(toPayloads(ordered, viewerId, true))
                 .hasOlder(hasOlder)
                 .hasNewer(hasNewer)
                 .build();
     }
 
-    /** Payloads for {@code messages} in the same order, with reactions, attachments and polls batch-loaded. */
-    private List<MessageReceivedPayload> toPayloads(List<Message> messages, UUID viewerId) {
+    /**
+     * Payloads for {@code messages} in the same order, with reactions, attachments and polls batch-loaded.
+     *
+     * @param inlineImages put image attachments' bytes in {@code file64} (the chat view shows them
+     *                     right away); {@code false} sends only the attachment's name/type/size
+     */
+    List<MessageReceivedPayload> toPayloads(List<Message> messages, UUID viewerId, boolean inlineImages) {
         if (messages.isEmpty()) return List.of();
 
         List<UUID> ids = messages.stream()
@@ -178,7 +183,8 @@ public class MessageService {
                 .map(m -> {
                     MessageReceivedPayload p = toPayload(
                             withReactions.getOrDefault(m.getMessageId(), m),
-                            attachmentsByMessage.getOrDefault(m.getMessageId(), Collections.emptyList()));
+                            attachmentsByMessage.getOrDefault(m.getMessageId(), Collections.emptyList()),
+                            inlineImages);
                     p.setPoll(polls.get(m.getMessageId()));
                     return p;
                 })
@@ -240,7 +246,8 @@ public class MessageService {
         channelReadRepository.save(record);
     }
 
-    private MessageReceivedPayload toPayload(Message message, List<MessageAttachment> attachments) {
+    private MessageReceivedPayload toPayload(Message message, List<MessageAttachment> attachments,
+                                             boolean inlineImages) {
         MessageReceivedPayload.MessageReceivedPayloadBuilder builder = MessageReceivedPayload.builder()
                 .messageId(message.getMessageId())
                 .senderId(message.getSenderId())
@@ -282,7 +289,7 @@ public class MessageService {
                     .fileSize(attachment.getFileSize());
 
             // Only include base64 content for images
-            if (isImageType(attachment.getFileType())) {
+            if (inlineImages && isImageType(attachment.getFileType())) {
                 String base64Content = readFileAsBase64(attachment.getFilePath());
                 builder.file64(base64Content);
 
