@@ -7,6 +7,7 @@ import com.kommserver.model.db.MessageAttachment;
 import com.kommserver.model.db.PendingChannelAttachment;
 import com.kommserver.model.dto.response.AttachmentUploadResponse;
 import com.kommserver.model.dto.response.ErrorResponse;
+import com.kommserver.model.dto.response.MessageWindowResponse;
 import com.kommserver.repository.ChannelReadRepository;
 import com.kommserver.repository.MessageAttachmentRepository;
 import com.kommserver.repository.MessageReactionRepository;
@@ -82,11 +83,79 @@ public class MessageService {
         return messageRepository.findById(messageId);
     }
 
-    /** {@code viewerId} is the requesting user: poll summaries carry their own choices. */
-    public List<MessageReceivedPayload> getMessagesBefore(UUID channelId, LocalDateTime cursor, int limit, UUID viewerId) {
-        List<Message> messages = messageRepository.findByChannelIdBeforeCursor(
-                channelId, cursor, PageRequest.of(0, limit));
+    /**
+     * One contiguous slice of a channel's history, oldest → newest, for the client's
+     * windowed message list. At most one of {@code beforeId} / {@code afterId} /
+     * {@code aroundId} is set; none = the newest page. The anchor message itself is
+     * included only for {@code around}. {@code viewerId} is the requesting user: poll
+     * summaries carry their own choices.
+     *
+     * @return {@code null} if the anchor message does not exist in this channel
+     */
+    @Transactional(readOnly = true)
+    public MessageWindowResponse getWindow(UUID channelId, UUID beforeId, UUID afterId, UUID aroundId,
+                                           int limit, UUID viewerId) {
+        UUID anchorId = beforeId != null ? beforeId : afterId != null ? afterId : aroundId;
+        Message anchor = null;
+        if (anchorId != null) {
+            anchor = messageRepository.findById(anchorId).orElse(null);
+            if (anchor == null || !channelId.equals(anchor.getChannelId())) return null;
+        }
 
+        List<Message> older = List.of();   // newest-first
+        List<Message> newer = List.of();   // oldest-first
+        boolean hasOlder;
+        boolean hasNewer;
+
+        if (anchor == null) {
+            older = messageRepository.findLatestInChannel(channelId, PageRequest.of(0, limit + 1));
+            hasOlder = older.size() > limit;
+            if (hasOlder) older = older.subList(0, limit);
+            hasNewer = false;
+        } else if (beforeId != null) {
+            older = messageRepository.findOlderInChannel(channelId, anchor.getSentAt(), anchor.getMessageId(),
+                    PageRequest.of(0, limit + 1));
+            hasOlder = older.size() > limit;
+            if (hasOlder) older = older.subList(0, limit);
+            hasNewer = true; // the anchor itself is newer
+        } else if (afterId != null) {
+            newer = messageRepository.findNewerInChannel(channelId, anchor.getSentAt(), anchor.getMessageId(),
+                    PageRequest.of(0, limit + 1));
+            hasNewer = newer.size() > limit;
+            if (hasNewer) newer = newer.subList(0, limit);
+            hasOlder = true; // the anchor itself is older
+        } else {
+            int olderCount = (limit - 1) / 2;
+            int newerCount = limit - 1 - olderCount;
+            older = messageRepository.findOlderInChannel(channelId, anchor.getSentAt(), anchor.getMessageId(),
+                    PageRequest.of(0, olderCount + 1));
+            hasOlder = older.size() > olderCount;
+            if (hasOlder) older = older.subList(0, olderCount);
+            newer = messageRepository.findNewerInChannel(channelId, anchor.getSentAt(), anchor.getMessageId(),
+                    PageRequest.of(0, newerCount + 1));
+            hasNewer = newer.size() > newerCount;
+            if (hasNewer) newer = newer.subList(0, newerCount);
+        }
+
+        List<Message> ordered = new ArrayList<>(older.size() + newer.size() + 1);
+        for (int i = older.size() - 1; i >= 0; i--) ordered.add(older.get(i));
+        if (aroundId != null) ordered.add(anchor);
+        ordered.addAll(newer);
+
+        return MessageWindowResponse.builder()
+                .messages(toPayloads(ordered, viewerId, true))
+                .hasOlder(hasOlder)
+                .hasNewer(hasNewer)
+                .build();
+    }
+
+    /**
+     * Payloads for {@code messages} in the same order, with reactions, attachments and polls batch-loaded.
+     *
+     * @param inlineImages put image attachments' bytes in {@code file64} (the chat view shows them
+     *                     right away); {@code false} sends only the attachment's name/type/size
+     */
+    List<MessageReceivedPayload> toPayloads(List<Message> messages, UUID viewerId, boolean inlineImages) {
         if (messages.isEmpty()) return List.of();
 
         List<UUID> ids = messages.stream()
@@ -114,7 +183,8 @@ public class MessageService {
                 .map(m -> {
                     MessageReceivedPayload p = toPayload(
                             withReactions.getOrDefault(m.getMessageId(), m),
-                            attachmentsByMessage.getOrDefault(m.getMessageId(), Collections.emptyList()));
+                            attachmentsByMessage.getOrDefault(m.getMessageId(), Collections.emptyList()),
+                            inlineImages);
                     p.setPoll(polls.get(m.getMessageId()));
                     return p;
                 })
@@ -176,7 +246,8 @@ public class MessageService {
         channelReadRepository.save(record);
     }
 
-    private MessageReceivedPayload toPayload(Message message, List<MessageAttachment> attachments) {
+    private MessageReceivedPayload toPayload(Message message, List<MessageAttachment> attachments,
+                                             boolean inlineImages) {
         MessageReceivedPayload.MessageReceivedPayloadBuilder builder = MessageReceivedPayload.builder()
                 .messageId(message.getMessageId())
                 .senderId(message.getSenderId())
@@ -218,7 +289,7 @@ public class MessageService {
                     .fileSize(attachment.getFileSize());
 
             // Only include base64 content for images
-            if (isImageType(attachment.getFileType())) {
+            if (inlineImages && isImageType(attachment.getFileType())) {
                 String base64Content = readFileAsBase64(attachment.getFilePath());
                 builder.file64(base64Content);
 

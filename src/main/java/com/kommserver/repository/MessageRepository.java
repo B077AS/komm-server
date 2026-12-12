@@ -16,19 +16,40 @@ import java.util.UUID;
 @Repository
 public interface MessageRepository extends JpaRepository<Message, UUID> {
 
-    // Step 1: paginate without fetch join — just gets IDs/basic fields
+    // ── Keyset paging on (sent_at, message_id) — used by the channel message window ──
+    // The id breaks ties between messages sent in the same microsecond, which a plain
+    // sent_at cursor skips.
+
     @Query("""
     SELECT m FROM Message m
     WHERE m.channelId = :channelId
-      AND m.sentAt < :cursor
-    ORDER BY m.sentAt DESC
+    ORDER BY m.sentAt DESC, m.messageId DESC
     """)
-    List<Message> findByChannelIdBeforeCursor(
-            @Param("channelId") UUID channelId,
-            @Param("cursor") LocalDateTime cursor,
-            Pageable pageable);
+    List<Message> findLatestInChannel(@Param("channelId") UUID channelId, Pageable pageable);
 
-    // Step 2: load reactions for a batch of messages
+    @Query("""
+    SELECT m FROM Message m
+    WHERE m.channelId = :channelId
+      AND (m.sentAt < :sentAt OR (m.sentAt = :sentAt AND m.messageId < :messageId))
+    ORDER BY m.sentAt DESC, m.messageId DESC
+    """)
+    List<Message> findOlderInChannel(@Param("channelId") UUID channelId,
+                                     @Param("sentAt") LocalDateTime sentAt,
+                                     @Param("messageId") UUID messageId,
+                                     Pageable pageable);
+
+    @Query("""
+    SELECT m FROM Message m
+    WHERE m.channelId = :channelId
+      AND (m.sentAt > :sentAt OR (m.sentAt = :sentAt AND m.messageId > :messageId))
+    ORDER BY m.sentAt ASC, m.messageId ASC
+    """)
+    List<Message> findNewerInChannel(@Param("channelId") UUID channelId,
+                                     @Param("sentAt") LocalDateTime sentAt,
+                                     @Param("messageId") UUID messageId,
+                                     Pageable pageable);
+
+    // Load reactions for a batch of messages (the window queries above fetch no collections)
     @Query("""
     SELECT m FROM Message m
     LEFT JOIN FETCH m.reactions
