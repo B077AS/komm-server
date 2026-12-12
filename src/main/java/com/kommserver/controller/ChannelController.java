@@ -9,6 +9,8 @@ import com.kommserver.model.dto.response.ErrorResponse;
 import com.kommserver.model.dto.summary.ChannelSummary;
 import com.kommserver.security.SecurityUtil;
 import com.kommserver.service.ChannelService;
+import com.kommserver.model.db.Message;
+import com.kommserver.service.MessageSearchService;
 import com.kommserver.service.MessageService;
 import com.kommserver.service.PermissionService;
 import com.kommserver.sfu.LiveKitTokenService;
@@ -29,7 +31,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.Collection;
+import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,6 +52,7 @@ public class ChannelController {
     private final SecurityUtil securityUtil;
     private final ChannelService channelService;
     private final MessageService messageService;
+    private final MessageSearchService messageSearchService;
     private final WebrtcRoomsManager webrtcRoomsManager;
     private final LiveKitTokenService liveKitTokenService;
     private final ClientMessageSender clientMessageSender;
@@ -131,6 +139,142 @@ public class ChannelController {
         } catch (Exception e) {
             log.error("Failed to retrieve viewers of channel {}: {}", channelId, e.getMessage(), e);
             return ErrorResponse.of(HttpStatus.INTERNAL_SERVER_ERROR, "Error: " + e.getMessage());
+        }
+    }
+
+    /**
+     * A slice of the channel's history, oldest → newest, with {@code hasOlder} / {@code hasNewer}.
+     * At most one of {@code before} / {@code after} / {@code around} (message ids); none = the newest page.
+     * {@code around} includes the message itself, roughly centred in the slice.
+     */
+    @GetMapping("/{channelId}/messages")
+    public ResponseEntity<?> getMessageWindow(@PathVariable UUID channelId,
+                                              @RequestParam(required = false) UUID before,
+                                              @RequestParam(required = false) UUID after,
+                                              @RequestParam(required = false) UUID around,
+                                              @RequestParam(defaultValue = "50") int limit) {
+        try {
+            UUID serverId = securityUtil.getCurrentServerId();
+            UUID userId = securityUtil.getCurrentUserId();
+            if (userId == null) {
+                return ErrorResponse.of(HttpStatus.UNAUTHORIZED, "Not authenticated");
+            }
+            int anchors = (before != null ? 1 : 0) + (after != null ? 1 : 0) + (around != null ? 1 : 0);
+            if (anchors > 1) {
+                return ErrorResponse.of(HttpStatus.BAD_REQUEST, "Use only one of before, after, around");
+            }
+            if (channelService.getChannelById(serverId, channelId).isEmpty()) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+            }
+            if (!permissionService.hasInChannel(userId, serverId, channelId, Permission.VIEW_CHANNEL)) {
+                return ErrorResponse.of(HttpStatus.FORBIDDEN, "Missing permission: VIEW_CHANNEL");
+            }
+            limit = Math.clamp(limit, 1, 100);
+            var window = messageService.getWindow(channelId, before, after, around, limit, userId);
+            if (window == null) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Message not found in this channel");
+            }
+            return ResponseEntity.ok(window);
+        } catch (Exception e) {
+            log.error("Failed to retrieve message window for channel {}: {}", channelId, e.getMessage(), e);
+            return ErrorResponse.of(HttpStatus.INTERNAL_SERVER_ERROR, "Error: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Searches the channel's messages, newest first, {@code limit} per page (0-based {@code page}).
+     * Every given filter must match:
+     * <ul>
+     *   <li>{@code q} — words and "quoted phrases", each a case-insensitive substring of the text</li>
+     *   <li>{@code from} / {@code mentions} — user ids (repeat the parameter or comma-separate)</li>
+     *   <li>{@code has} — file, image, video, audio, link</li>
+     *   <li>{@code type} — text, code, gif, poll, url_image</li>
+     *   <li>{@code before} (exclusive) / {@code after} (inclusive) — ISO date-time, or a date = its start</li>
+     * </ul>
+     * {@code sort} = newest (default) or oldest.
+     */
+    @GetMapping("/{channelId}/messages/search")
+    public ResponseEntity<?> searchMessages(@PathVariable UUID channelId,
+                                            @RequestParam(required = false) String q,
+                                            @RequestParam(required = false) List<UUID> from,
+                                            @RequestParam(required = false) List<UUID> mentions,
+                                            @RequestParam(required = false) List<String> has,
+                                            @RequestParam(required = false) List<String> type,
+                                            @RequestParam(required = false) String before,
+                                            @RequestParam(required = false) String after,
+                                            @RequestParam(defaultValue = "0") int page,
+                                            @RequestParam(defaultValue = "25") int limit,
+                                            @RequestParam(defaultValue = "newest") String sort) {
+        try {
+            UUID serverId = securityUtil.getCurrentServerId();
+            UUID userId = securityUtil.getCurrentUserId();
+            if (userId == null) {
+                return ErrorResponse.of(HttpStatus.UNAUTHORIZED, "Not authenticated");
+            }
+            if (channelService.getChannelById(serverId, channelId).isEmpty()) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+            }
+            if (!permissionService.hasInChannel(userId, serverId, channelId, Permission.VIEW_CHANNEL)) {
+                return ErrorResponse.of(HttpStatus.FORBIDDEN, "Missing permission: VIEW_CHANNEL");
+            }
+
+            MessageSearchService.Criteria criteria;
+            try {
+                criteria = new MessageSearchService.Criteria(
+                        q,
+                        from == null ? List.of() : List.copyOf(new LinkedHashSet<>(from)),
+                        mentions == null ? List.of() : List.copyOf(new LinkedHashSet<>(mentions)),
+                        parseEnums(has, MessageSearchService.Has.class, "has"),
+                        parseEnums(type, Message.MessageType.class, "type"),
+                        parseBound(before, "before"),
+                        parseBound(after, "after"));
+            } catch (IllegalArgumentException e) {
+                return ErrorResponse.of(HttpStatus.BAD_REQUEST, e.getMessage());
+            }
+            if (criteria.isEmpty()) {
+                return ErrorResponse.of(HttpStatus.BAD_REQUEST, "Empty search");
+            }
+
+            int pageSize = Math.clamp(limit, 1, MessageSearchService.MAX_PAGE_SIZE);
+            if (page < 0 || (long) page * pageSize >= MessageSearchService.MAX_OFFSET) {
+                return ErrorResponse.of(HttpStatus.BAD_REQUEST, "Page out of range; narrow the search");
+            }
+            String order = sort.toLowerCase(java.util.Locale.ROOT);
+            if (!order.equals("newest") && !order.equals("oldest")) {
+                return ErrorResponse.of(HttpStatus.BAD_REQUEST, "Unknown sort: " + sort);
+            }
+            boolean oldestFirst = order.equals("oldest");
+            return ResponseEntity.ok(messageSearchService.search(channelId, criteria, page, pageSize, oldestFirst, userId));
+        } catch (Exception e) {
+            log.error("Failed to search messages in channel {}: {}", channelId, e.getMessage(), e);
+            return ErrorResponse.of(HttpStatus.INTERNAL_SERVER_ERROR, "Error: " + e.getMessage());
+        }
+    }
+
+    /** Comma-separated or repeated names, case-insensitive. */
+    private static <E extends Enum<E>> Set<E> parseEnums(List<String> raw, Class<E> type, String param) {
+        Set<E> out = EnumSet.noneOf(type);
+        if (raw == null) return out;
+        for (String part : raw) {
+            for (String name : part.split(",")) {
+                if (name.isBlank()) continue;
+                try {
+                    out.add(Enum.valueOf(type, name.strip().toUpperCase(java.util.Locale.ROOT)));
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException("Unknown " + param + ": " + name.strip());
+                }
+            }
+        }
+        return out;
+    }
+
+    /** ISO date-time, or an ISO date meaning its start (00:00). */
+    private static LocalDateTime parseBound(String raw, String param) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return raw.contains("T") ? LocalDateTime.parse(raw) : LocalDate.parse(raw).atStartOfDay();
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException("Invalid " + param + ": " + raw);
         }
     }
 

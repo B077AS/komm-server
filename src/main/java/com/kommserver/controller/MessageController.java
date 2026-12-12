@@ -10,7 +10,6 @@ import com.kommserver.security.SecurityUtil;
 import com.kommserver.service.MessageService;
 import com.kommserver.service.PermissionService;
 import com.kommserver.service.ReactionService;
-import com.kommserver.websocket.messages.payloads.MessageReceivedPayload;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -19,8 +18,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
 
 @Slf4j
@@ -36,39 +33,7 @@ public class MessageController {
     private final ServerMemberRepository serverMemberRepository;
     private final SecurityUtil securityUtil;
 
-    @GetMapping("/{channelId}")
-    public ResponseEntity<?> getMessages(
-            @PathVariable UUID channelId,
-            @RequestParam(required = false) String before,
-            @RequestParam(defaultValue = "50") int limit) {
-        try {
-            UUID userId = securityUtil.getCurrentUserId();
-            if (userId == null) {
-                return ErrorResponse.of(HttpStatus.UNAUTHORIZED, "Not authenticated");
-            }
-
-            Channel channel = channelRepository.findById(channelId).orElse(null);
-            if (channel == null) {
-                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
-            }
-
-            if (!serverMemberRepository.existsByServerIdAndUserId(channel.getServerId(), userId)) {
-                return ErrorResponse.of(HttpStatus.FORBIDDEN, "You are not a member of this server");
-            }
-
-            limit = Math.min(limit, 100);
-            LocalDateTime cursor = before != null
-                    ? LocalDateTime.parse(before)
-                    : LocalDateTime.now().plusSeconds(1);
-
-            List<MessageReceivedPayload> messages = messageService.getMessagesBefore(channelId, cursor, limit, userId);
-            return ResponseEntity.ok(messages);
-
-        } catch (Exception e) {
-            log.error("Failed to retrieve messages for channel {}: {}", channelId, e.getMessage(), e);
-            return ErrorResponse.of(HttpStatus.INTERNAL_SERVER_ERROR, "Error: " + e.getMessage());
-        }
-    }
+    // Channel history: GET /api/channels/{channelId}/messages (ChannelController).
 
     @PutMapping("/{messageId}/reactions/{emoji}")
     public ResponseEntity<?> addReaction(
