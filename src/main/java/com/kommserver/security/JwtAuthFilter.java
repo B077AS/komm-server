@@ -29,6 +29,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private final Gson gson;
     private final JwtUtil jwtUtil;
 
+    /**
+     * The login and refresh endpoints are public, and refresh carries the refresh token in the
+     * Authorization header. Spring Boot also runs this bean outside the security chains, so it has to
+     * step aside here or it would reject that token.
+     */
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return request.getRequestURI().startsWith(request.getContextPath() + "/api/auth/");
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
@@ -43,7 +53,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
         String token = header.substring(7);
         try {
-            Claims claims = jwtUtil.validateLocalToken(token);
+            Claims claims = jwtUtil.validateAccessToken(token);
 
             UUID userId = UUID.fromString(claims.getSubject());
             UUID serverId = UUID.fromString(claims.get("serverId", String.class));
