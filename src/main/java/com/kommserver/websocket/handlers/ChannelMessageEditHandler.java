@@ -1,5 +1,6 @@
 package com.kommserver.websocket.handlers;
 
+import com.kommserver.service.PermissionService;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.kommserver.model.db.Channel;
@@ -34,6 +35,7 @@ public class ChannelMessageEditHandler implements ClientInboundMessageHandler {
     private final ChannelRepository channelRepository;
     private final WebrtcRoomsManager webrtcRoomsManager;
     private final ClientMessageSender clientMessageSender;
+    private final PermissionService permissionService;
 
     @Override
     public WsMessageType getType() {
@@ -89,6 +91,10 @@ public class ChannelMessageEditHandler implements ClientInboundMessageHandler {
         }
 
         boolean isTextChannel = channel.getChannelType() == Channel.ChannelType.TEXT;
+        if (isTextChannel && !permissionService.canView(userId, serverId, channelId)) {
+            log.warn("CHANNEL_MESSAGE_EDIT denied: userId={} cannot see channelId={}", userId, channelId);
+            return;
+        }
         if (!isTextChannel && !webrtcRoomsManager.isUserInChannel(serverId, channelId, userId)) {
             log.warn("CHANNEL_MESSAGE_EDIT denied: userId={} not connected to voice channelId={}", userId, channelId);
             return;
@@ -110,7 +116,7 @@ public class ChannelMessageEditHandler implements ClientInboundMessageHandler {
                 .build();
 
         if (isTextChannel) {
-            clientMessageSender.broadcastToServer(serverId, gson.toJson(wsMessage));
+            clientMessageSender.broadcastToChannelViewers(serverId, channelId, gson.toJson(wsMessage));
         } else {
             webrtcRoomsManager.broadcastToChannel(serverId, channelId, wsMessage);
         }

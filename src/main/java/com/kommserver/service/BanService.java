@@ -1,5 +1,6 @@
 package com.kommserver.service;
 
+import org.springframework.cache.annotation.CacheEvict;
 import com.google.gson.Gson;
 import com.kommserver.model.db.ServerBan;
 import com.kommserver.model.db.ServerMember;
@@ -41,6 +42,7 @@ public class BanService {
                 .collect(Collectors.toList());
     }
 
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     @Transactional
     public void banUser(UUID serverId, UUID requesterId, BanRequest request) {
         UUID targetUserId = request.getUserId();

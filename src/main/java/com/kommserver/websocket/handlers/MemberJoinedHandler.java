@@ -1,5 +1,6 @@
 package com.kommserver.websocket.handlers;
 
+import com.kommserver.service.PermissionService;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.kommserver.model.db.ServerMember;
@@ -21,6 +22,7 @@ public class MemberJoinedHandler implements HubInboundMessageHandler {
     private final Gson gson;
     private final ServerMemberRepository serverMemberRepository;
     private final ClientMessageSender clientMessageSender;
+    private final PermissionService permissionService;
 
     @Override
     public WsMessageType getType() {
@@ -44,6 +46,7 @@ public class MemberJoinedHandler implements HubInboundMessageHandler {
                 .build();
 
         serverMemberRepository.save(member);
+        permissionService.membersChanged();
         log.info("MEMBER_JOINED: added userId={} to server={}", data.getUserId(), data.getServerId());
 
         MemberJoinedPayload clientPayload = MemberJoinedPayload.builder()

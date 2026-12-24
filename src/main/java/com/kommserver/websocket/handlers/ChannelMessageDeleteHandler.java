@@ -95,6 +95,10 @@ public class ChannelMessageDeleteHandler implements ClientInboundMessageHandler 
         }
 
         boolean isTextChannel = channel.getChannelType() == Channel.ChannelType.TEXT;
+        if (isTextChannel && !permissionService.canView(userId, serverId, channelId)) {
+            log.warn("CHANNEL_MESSAGE_DELETE denied: userId={} cannot see channelId={}", userId, channelId);
+            return;
+        }
 
         if (!isTextChannel && !webrtcRoomsManager.isUserInChannel(serverId, channelId, userId)) {
             log.warn("CHANNEL_MESSAGE_DELETE denied: userId={} is not connected to voice channelId={}", userId, channelId);
@@ -121,7 +125,7 @@ public class ChannelMessageDeleteHandler implements ClientInboundMessageHandler 
                 .build();
 
         if (isTextChannel) {
-            clientMessageSender.broadcastToServer(serverId, gson.toJson(wsMessage));
+            clientMessageSender.broadcastToChannelViewers(serverId, channelId, gson.toJson(wsMessage));
         } else {
             webrtcRoomsManager.broadcastToChannel(serverId, channelId, wsMessage);
         }

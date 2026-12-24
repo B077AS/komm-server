@@ -1,4 +1,4 @@
-# komm-server as a container: a Java 21 runtime (Azul Zulu) and the server jar. PostgreSQL and the LiveKit media server are inside the
+# komm-server as a container: a Java 25 runtime (Azul Zulu) and the server jar. PostgreSQL and the LiveKit media server are inside the
 # jar and start from it, exactly as in a normal install, so there is nothing else to run or keep in sync.
 #
 # The jar is built outside (the release workflow builds it once, pointed at the production hub), this only wraps it:
@@ -7,7 +7,7 @@
 #   docker build -f docker/Dockerfile --build-arg JAR=path/to/komm.jar -t komm-server .
 #
 # linux/amd64 only: the jar ships the amd64 LiveKit binary.
-FROM azul/zulu-openjdk:21-jre
+FROM azul/zulu-openjdk:25-jre
 
 ARG JAR=target/komm-server-*.jar
 ARG VERSION=dev
@@ -35,6 +35,8 @@ USER komm
 WORKDIR /data
 # Everything the server writes (database, keys, uploads, logs, the unpacked LiveKit and PostgreSQL programs).
 ENV KOMM_DATA_DIR=/data
+# Room for hundreds of users without taking over the machine; set JAVA_TOOL_OPTIONS yourself to change it.
+ENV JAVA_TOOL_OPTIONS="-Xmx512m -XX:+UseSerialGC -XX:+UseCompactObjectHeaders"
 VOLUME /data
 
 # Run with `network_mode: host` (see docker-compose.yml): the ports are chosen in the Komm client and applied after the

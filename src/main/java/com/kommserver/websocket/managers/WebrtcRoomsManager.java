@@ -1,5 +1,6 @@
 package com.kommserver.websocket.managers;
 
+import java.util.function.Supplier;
 import com.google.gson.Gson;
 import com.kommserver.websocket.messages.UserSessionEntry;
 import com.kommserver.websocket.messages.WsMessage;
@@ -8,6 +9,7 @@ import com.kommserver.websocket.messages.payloads.ChannelJoinPayload;
 import com.kommserver.websocket.messages.payloads.SoundboardPlayingPayload;
 import com.kommserver.websocket.messages.payloads.VoiceConnectedUsersUpdatePayload;
 import com.kommserver.websocket.senders.HubMessageSender;
+import com.kommserver.websocket.senders.LegacyPictureSender;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -24,6 +26,7 @@ public class WebrtcRoomsManager {
 
     private final Gson gson;
     private final HubMessageSender hubMessageSender;
+    private final LegacyPictureSender legacyPictureSender;
 
     public record ChannelRef(UUID serverId, UUID channelId) {}
 
@@ -131,7 +134,13 @@ public class WebrtcRoomsManager {
     }
 
     public void broadcastToChannel(UUID serverId, UUID channelId, WsMessage message) {
-        TextMessage json = new TextMessage(gson.toJson(message));
+        broadcastToChannel(serverId, channelId, gson.toJson(message), null);
+    }
+
+    /** @param legacy as in {@link com.kommserver.websocket.senders.ClientMessageSender#broadcastToChannelViewers}; null = the same message */
+    public void broadcastToChannel(UUID serverId, UUID channelId, String message, Supplier<String> legacy) {
+        TextMessage json = new TextMessage(message);
+        List<WebSocketSession> inline = new ArrayList<>();
         registry
                 .getOrDefault(serverId, Map.of())
                 .getOrDefault(channelId, Map.of())
@@ -139,12 +148,17 @@ public class WebrtcRoomsManager {
                     WebSocketSession s = entry.getSession();
                     if (s.isOpen()) {
                         try {
-                            s.sendMessage(json);
+                            if (legacy == null || ClientSessionManager.fetchesImages(s)) {
+                                s.sendMessage(json);
+                            } else {
+                                inline.add(s);
+                            }
                         } catch (Exception e) {
-                            log.error("Failed to broadcast to session={}", s.getId(), e);
+                            log.warn("Failed to send to session={}: {}", s.getId(), e.toString());
                         }
                     }
                 });
+        if (!inline.isEmpty()) legacyPictureSender.send(inline, legacy);
     }
 
     /**
@@ -163,11 +177,15 @@ public class WebrtcRoomsManager {
         return List.copyOf(channelMap.values());
     }
 
-    public List<ChannelRef> evict(UUID userId) {
+    /** Takes the user out of the voice channels they joined on this connection. Returns the channels left empty. */
+    public List<ChannelRef> evict(UUID userId, WebSocketSession session) {
         List<ChannelRef> emptyChannels = new ArrayList<>();
+        Set<UUID> changedServers = new HashSet<>();
         registry.forEach((serverId, serverMap) ->
                 serverMap.forEach((channelId, channelMap) -> {
-                    if (channelMap.remove(userId) != null) {
+                    UserSessionEntry entry = channelMap.get(userId);
+                    if (entry != null && entry.getSession() == session && channelMap.remove(userId, entry)) {
+                        changedServers.add(serverId);
                         clearSoundboardPlay(channelId, userId);
                         if (channelMap.isEmpty()) {
                             emptyChannels.add(new ChannelRef(serverId, channelId));
@@ -176,7 +194,7 @@ public class WebrtcRoomsManager {
                     }
                 })
         );
-        emptyChannels.forEach(ref -> notifyHubActiveUsers(ref.serverId()));
+        changedServers.forEach(this::notifyHubActiveUsers);
         return emptyChannels;
     }
 

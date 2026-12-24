@@ -142,7 +142,7 @@ public class AnimeWaifuBot implements BotBehavior {
         // Text channels broadcast server-wide (matches ChannelMessageSentHandler); voice channels
         // (which also carry a text chat) only reach clients currently connected to that room.
         if (channel.getChannelType() == Channel.ChannelType.TEXT) {
-            clientMessageSender.broadcastToServer(bot.getServerId(), gson.toJson(msg));
+            clientMessageSender.broadcastToChannelViewers(bot.getServerId(), channel.getChannelId(), gson.toJson(msg));
         } else {
             webrtcRoomsManager.broadcastToChannel(bot.getServerId(), channel.getChannelId(), msg);
         }

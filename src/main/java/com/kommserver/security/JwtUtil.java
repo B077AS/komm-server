@@ -1,5 +1,7 @@
 package com.kommserver.security;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.kommserver.config.DataDir;
 import com.kommserver.model.db.Installation;
 import com.kommserver.repository.InstallationRepository;
@@ -10,16 +12,13 @@ import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
-import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
-import org.bouncycastle.openssl.PEMKeyPair;
-import org.bouncycastle.openssl.PEMParser;
-import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.io.*;
 import java.security.*;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
@@ -52,7 +51,7 @@ public class JwtUtil {
     private String publicKeyFile;
 
     // ── Hub keys (loaded from DB / set manually) ──────────────────────────────
-    private PublicKey hubPublicKey;
+    private volatile PublicKey hubPublicKey;
 
     // ── Own keypair — persisted across restarts ───────────────────────────────
     private PrivateKey localPrivateKey;
@@ -75,7 +74,7 @@ public class JwtUtil {
         if (rows.size() == 1) {
             Installation inst = rows.get(0);
             try {
-                this.hubPublicKey = pemToPublicKey(inst.getHubPublicKey());
+                this.hubPublicKey = InstallationKeys.readPublicKey(new StringReader(inst.getHubPublicKey()));
                 log.info("Hub key loaded from DB for installation {}", inst.getInstallationId());
             } catch (Exception e) {
                 log.warn("DB row found but keys could not be loaded — call loadInstallationKeys() manually", e);
@@ -139,6 +138,16 @@ public class JwtUtil {
 
     // ── Token validation ──────────────────────────────────────────────────────
 
+    /**
+     * Access tokens whose signature was already checked. Clients send the same token with every request and an ES384
+     * check is the most expensive part of a small one. Only the signature check is skipped: expiry is still looked at
+     * every time. Rejected tokens are not remembered, and the size limit keeps it small whatever is sent.
+     */
+    private final Cache<String, Claims> verifiedAccessTokens = Caffeine.newBuilder()
+            .maximumSize(5_000)
+            .expireAfterWrite(Duration.ofMinutes(10))
+            .build();
+
     public Claims validateLocalToken(String token) {
         return Jwts.parser()
                 .verifyWith(localPublicKey)
@@ -152,10 +161,16 @@ public class JwtUtil {
      * same key, so the signature alone is not enough: the {@code type} claim has to say "access".
      */
     public Claims validateAccessToken(String token) {
+        Claims known = verifiedAccessTokens.getIfPresent(token);
+        if (known != null) {
+            if (known.getExpiration() != null && known.getExpiration().after(new Date())) return known;
+            verifiedAccessTokens.invalidate(token); // expired since: the full check below reports it
+        }
         Claims claims = validateLocalToken(token);
         if (!TokenType.ACCESS.name().equalsIgnoreCase(claims.get("type", String.class))) {
             throw new JwtException("Not an access token");
         }
+        verifiedAccessTokens.put(token, claims);
         return claims;
     }
 
@@ -178,21 +193,9 @@ public class JwtUtil {
         return UUID.fromString(claims.get("serverId", String.class));
     }
 
-    private PublicKey pemToPublicKey(String pem) throws Exception {
-        try (PEMParser parser = new PEMParser(new StringReader(pem))) {
-            Object obj = parser.readObject();
-            JcaPEMKeyConverter converter = new JcaPEMKeyConverter().setProvider("BC");
-            if (obj instanceof SubjectPublicKeyInfo)
-                return converter.getPublicKey((SubjectPublicKeyInfo) obj);
-            if (obj instanceof PEMKeyPair)
-                return converter.getPublicKey(((PEMKeyPair) obj).getPublicKeyInfo());
-            throw new IllegalArgumentException("Unsupported public key format: " + obj.getClass().getName());
-        }
-    }
-
     public void setHubPublicKeyFromPem(String pem) {
         try {
-            this.hubPublicKey = pemToPublicKey(pem);
+            this.hubPublicKey = InstallationKeys.readPublicKey(new StringReader(pem));
             log.info("Hub public key set from PEM");
         } catch (Exception e) {
             throw new RuntimeException("Failed to set hub public key from PEM", e);

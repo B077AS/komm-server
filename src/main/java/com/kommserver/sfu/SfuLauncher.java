@@ -104,9 +104,7 @@ public class SfuLauncher {
                     livekitProcess.pid(), activeSignalPort, mediaPort, tcpPort);
 
             // Pipe LiveKit stdout → our logger in a daemon thread
-            Thread logThread = new Thread(this::pipeOutput, "livekit-log");
-            logThread.setDaemon(true);
-            logThread.start();
+            Thread.ofPlatform().daemon().name("livekit-log").start(this::pipeOutput);
 
             // Kill LiveKit when the JVM exits
             if (!shutdownHookRegistered) {
@@ -132,7 +130,7 @@ public class SfuLauncher {
             if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
                 p.destroyForcibly();
             }
-        } catch (InterruptedException ignored) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }
         livekitProcess = null;
@@ -314,7 +312,7 @@ public class SfuLauncher {
             Process p = pb.start();
             p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
             log.debug("[SFU] Killed stale {} process (if any)", exeName);
-        } catch (Exception ignored) { }
+        } catch (Exception _) { }
     }
 
     private void extractFromZip(InputStream zipStream, String entryName, Path dest)

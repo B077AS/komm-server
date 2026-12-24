@@ -7,7 +7,7 @@
 ;   komm-server-service.exe (+ .xml)              WinSW: the Windows Service that runs komm-server.exe
 ;   kommserver.cmd                                the command (the folder is added to PATH)
 ;   data\                                         everything the server writes; kept on uninstall
-; Needs Java 21 or newer on the machine: no Java is bundled.
+; Needs Java 25 or newer on the machine: no Java is bundled.
 ;
 ; Setup commands: /firewall=yes|no   add the Windows Firewall rules without asking / never (a silent setup adds none)
 ; Uninstall:      /deletedata=yes    also delete data\ without asking
@@ -149,8 +149,8 @@ begin
   Result := True;
   if not JavaFound() then
   begin
-    MsgBox('Komm Server needs Java 21 or newer, and none was found (no JAVA_HOME, no java.exe on the PATH).' + #13#10#13#10 +
-      'Install Java first (for example Eclipse Temurin 21 from adoptium.net, with "Set JAVA_HOME" ticked), then run this setup again.',
+    MsgBox('Komm Server needs Java 25 or newer, and none was found (no JAVA_HOME, no java.exe on the PATH).' + #13#10#13#10 +
+      'Install Java first (for example Eclipse Temurin 25 from adoptium.net, with "Set JAVA_HOME" ticked), then run this setup again.',
       mbError, MB_OK);
     Result := False;
   end;
