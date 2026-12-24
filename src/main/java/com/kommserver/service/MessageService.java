@@ -1,5 +1,9 @@
 package com.kommserver.service;
 
+import com.kommserver.websocket.managers.WebrtcRoomsManager;
+import java.io.InputStream;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.web.multipart.MultipartFile;
 import com.kommserver.config.DataDir;
 import com.kommserver.model.db.ChannelRead;
 import com.kommserver.model.db.Message;
@@ -49,12 +53,14 @@ public class MessageService {
     private final PendingChannelAttachmentRepository pendingAttachmentRepository;
     private final ChannelReadRepository channelReadRepository;
     private final PollService pollService;
+    private final PermissionService permissionService;
+    private final WebrtcRoomsManager webrtcRoomsManager;
 
     @Value("${komm.attachments.base-path}")
     private String attachmentsBasePath;
 
     public AttachmentUploadResponse uploadChannelAttachment(UUID channelId, UUID uploaderId,
-                                                            byte[] fileBytes, String originalFileName,
+                                                            MultipartFile file, String originalFileName,
                                                             String contentType) throws IOException {
         String safeFileName = sanitizeFileName(originalFileName);
         String extension = FilenameUtils.getExtension(originalFileName);
@@ -64,14 +70,17 @@ public class MessageService {
         Path filePath = Paths.get(attachmentsBasePath, channelId.toString()).resolve(diskFileName);
         Path onDisk = DataDir.resolve(filePath);
         Files.createDirectories(onDisk.getParent());
-        Files.write(onDisk, fileBytes);
+        // Copied from the upload's temporary file: a 50 MB attachment never has to fit in memory.
+        try (InputStream in = file.getInputStream()) {
+            Files.copy(in, onDisk);
+        }
 
         PendingChannelAttachment saved = pendingAttachmentRepository.save(PendingChannelAttachment.builder()
                 .channelId(channelId)
                 .uploaderId(uploaderId)
                 .filePath(filePath.toString())
                 .fileName(safeFileName)
-                .fileSize((long) fileBytes.length)
+                .fileSize(file.getSize())
                 .fileType(contentType != null ? contentType : "application/octet-stream")
                 .uploadedAt(LocalDateTime.now())
                 .build());
@@ -88,13 +97,13 @@ public class MessageService {
      * windowed message list. At most one of {@code beforeId} / {@code afterId} /
      * {@code aroundId} is set; none = the newest page. The anchor message itself is
      * included only for {@code around}. {@code viewerId} is the requesting user: poll
-     * summaries carry their own choices.
+     * summaries carry their own choices. {@code inlineImages} as in {@link #toPayloads}.
      *
      * @return {@code null} if the anchor message does not exist in this channel
      */
     @Transactional(readOnly = true)
     public MessageWindowResponse getWindow(UUID channelId, UUID beforeId, UUID afterId, UUID aroundId,
-                                           int limit, UUID viewerId) {
+                                           int limit, UUID viewerId, boolean inlineImages) {
         UUID anchorId = beforeId != null ? beforeId : afterId != null ? afterId : aroundId;
         Message anchor = null;
         if (anchorId != null) {
@@ -143,7 +152,7 @@ public class MessageService {
         ordered.addAll(newer);
 
         return MessageWindowResponse.builder()
-                .messages(toPayloads(ordered, viewerId, true))
+                .messages(toPayloads(ordered, viewerId, inlineImages))
                 .hasOlder(hasOlder)
                 .hasNewer(hasNewer)
                 .build();
@@ -152,8 +161,8 @@ public class MessageService {
     /**
      * Payloads for {@code messages} in the same order, with reactions, attachments and polls batch-loaded.
      *
-     * @param inlineImages put image attachments' bytes in {@code file64} (the chat view shows them
-     *                     right away); {@code false} sends only the attachment's name/type/size
+     * @param inlineImages put image attachments' bytes in {@code file64}, for clients that cannot fetch them;
+     *                     {@code false} sends only the attachment's name/type/size
      */
     List<MessageReceivedPayload> toPayloads(List<Message> messages, UUID viewerId, boolean inlineImages) {
         if (messages.isEmpty()) return List.of();
@@ -179,12 +188,23 @@ public class MessageService {
                 .toList();
         Map<UUID, PollSummary> polls = pollService.summaries(pollIds, viewerId);
 
+        // The messages these reply to, and their attachments, in one query each
+        Map<UUID, Message> repliedTo = messageRepository.findAllById(messages.stream()
+                        .map(Message::getRepliedToId).filter(Objects::nonNull).distinct().toList())
+                .stream().collect(Collectors.toMap(Message::getMessageId, m -> m));
+        List<UUID> repliedWithFiles = repliedTo.values().stream()
+                .filter(m -> Boolean.TRUE.equals(m.getHasAttachments()))
+                .map(Message::getMessageId).toList();
+        Map<UUID, List<MessageAttachment>> repliedAttachments = repliedWithFiles.isEmpty() ? Map.of()
+                : messageAttachmentRepository.findByMessageIdIn(repliedWithFiles).stream()
+                .collect(Collectors.groupingBy(MessageAttachment::getMessageId));
+
         return messages.stream()
                 .map(m -> {
                     MessageReceivedPayload p = toPayload(
                             withReactions.getOrDefault(m.getMessageId(), m),
                             attachmentsByMessage.getOrDefault(m.getMessageId(), Collections.emptyList()),
-                            inlineImages);
+                            repliedTo.get(m.getRepliedToId()), repliedAttachments, inlineImages);
                     p.setPoll(polls.get(m.getMessageId()));
                     return p;
                 })
@@ -247,6 +267,7 @@ public class MessageService {
     }
 
     private MessageReceivedPayload toPayload(Message message, List<MessageAttachment> attachments,
+                                             Message replied, Map<UUID, List<MessageAttachment>> repliedAttachments,
                                              boolean inlineImages) {
         MessageReceivedPayload.MessageReceivedPayloadBuilder builder = MessageReceivedPayload.builder()
                 .messageId(message.getMessageId())
@@ -262,22 +283,17 @@ public class MessageService {
                 .codeLanguage(message.getCodeLanguage());
 
         // Add reply info if present
-        if (message.getRepliedToId() != null) {
-            messageRepository.findById(message.getRepliedToId()).ifPresent(replied -> {
-                builder.replyToSenderId(replied.getSenderId());
-                builder.replyToContent(replied.getContent());
-                builder.replyToMessageType(replied.getMessageType());
-                boolean replyHasAtts = Boolean.TRUE.equals(replied.getHasAttachments());
-                builder.replyToHasAttachments(replyHasAtts);
-                if (replyHasAtts) {
-                    List<MessageAttachment> replyAtts = messageAttachmentRepository
-                            .findByMessageIdIn(List.of(replied.getMessageId()));
-                    if (!replyAtts.isEmpty()) {
-                        builder.replyToFileName(replyAtts.get(0).getFileName());
-                        builder.replyToFileType(replyAtts.get(0).getFileType());
-                    }
-                }
-            });
+        // Only from the same channel: a reply must not quote a message the reader may not be allowed to see.
+        if (replied != null && replied.getChannelId().equals(message.getChannelId())) {
+            builder.replyToSenderId(replied.getSenderId())
+                    .replyToContent(replied.getContent())
+                    .replyToMessageType(replied.getMessageType())
+                    .replyToHasAttachments(Boolean.TRUE.equals(replied.getHasAttachments()));
+            List<MessageAttachment> replyAtts = repliedAttachments.getOrDefault(replied.getMessageId(), List.of());
+            if (!replyAtts.isEmpty()) {
+                builder.replyToFileName(replyAtts.get(0).getFileName())
+                        .replyToFileType(replyAtts.get(0).getFileType());
+            }
         }
 
         // Add attachment info with base64 content ONLY for images
@@ -297,10 +313,7 @@ public class MessageService {
                     log.warn("Failed to load image attachment for message {}", message.getMessageId());
                 }
             } else {
-                // For non-images, don't include base64 (just metadata)
-                log.debug("Skipping base64 for non-image attachment: {} (type: {})",
-                        attachment.getFileName(), attachment.getFileType());
-                builder.file64(null);
+                builder.file64(null); // just the metadata
             }
         }
 
@@ -328,6 +341,13 @@ public class MessageService {
             return ErrorResponse.of(HttpStatus.NOT_FOUND, "Message not found");
         }
 
+        // Same rule as reading the channel: see it, or be connected to it (voice chat). The answer is the same as for
+        // an unknown message, so ids cannot be probed.
+        if (!permissionService.canView(userId, message.getServerId(), message.getChannelId())
+                && !webrtcRoomsManager.isUserInChannel(message.getServerId(), message.getChannelId(), userId)) {
+            log.warn("Attachment of messageId={} denied to userId={}", messageId, userId);
+            return ErrorResponse.of(HttpStatus.NOT_FOUND, "Message not found");
+        }
         if (!message.getHasAttachments()) {
             return ErrorResponse.of(HttpStatus.NOT_FOUND, "Message has no attachment");
         }
@@ -346,15 +366,14 @@ public class MessageService {
         }
 
         try {
-            byte[] bytes = Files.readAllBytes(filePath);
             String mime = attachment.getFileType() != null ? attachment.getFileType() : "application/octet-stream";
 
             return ResponseEntity.ok()
                     .header(HttpHeaders.CONTENT_DISPOSITION,
                             "attachment; filename=\"" + attachment.getFileName() + "\"")
                     .contentType(MediaType.parseMediaType(mime))
-                    .contentLength(bytes.length)
-                    .body(bytes);
+                    .contentLength(Files.size(filePath))
+                    .body(new FileSystemResource(filePath)); // streamed, not loaded into memory
 
         } catch (IOException e) {
             log.error("Failed to read attachment file for message {}", messageId, e);

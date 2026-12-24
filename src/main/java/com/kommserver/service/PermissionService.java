@@ -114,14 +114,12 @@ public class PermissionService {
     // ── Server members ────────────────────────────────────────────────────────
 
     public List<ServerMemberSummary> getServerMembers(UUID serverId) {
+        Map<UUID, List<UUID>> customRoles = memberCustomRoleRepository.findByServerId(serverId).stream()
+                .collect(Collectors.groupingBy(ServerMemberCustomRole::getUserId,
+                        Collectors.mapping(ServerMemberCustomRole::getRoleId, Collectors.toList())));
         return serverMemberRepository.findByServerId(serverId).stream()
-                .map(m -> {
-                    List<UUID> customRoleIds = memberCustomRoleRepository
-                            .findByUserIdAndServerId(m.getUserId(), serverId).stream()
-                            .map(ServerMemberCustomRole::getRoleId)
-                            .collect(Collectors.toList());
-                    return new ServerMemberSummary(m.getUserId(), m.getRole().name(), customRoleIds);
-                })
+                .map(m -> new ServerMemberSummary(m.getUserId(), m.getRole().name(),
+                        customRoles.getOrDefault(m.getUserId(), List.of())))
                 .collect(Collectors.toList());
     }
 
@@ -138,7 +136,7 @@ public class PermissionService {
 
     // ── Base role management ──────────────────────────────────────────────────
 
-    @CacheEvict(value = "channelPerms", allEntries = true)
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     @Transactional
     public void changeBaseRole(UUID serverId, UUID userId, UUID targetUserId, ServerMember.Role targetRole) {
         requirePermission(userId, serverId, Permission.EDIT_SERVER_PERMS);
@@ -170,7 +168,7 @@ public class PermissionService {
 
     // ── Base role permissions ─────────────────────────────────────────────────
 
-    @CacheEvict(value = "channelPerms", allEntries = true)
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     @Transactional
     public void updateRolePermission(UUID serverId, UUID userId, ServerMember.Role role, List<String> permissions) {
         requirePermission(userId, serverId, Permission.EDIT_SERVER_PERMS);
@@ -190,7 +188,7 @@ public class PermissionService {
         log.info("Updated {} permissions for serverId={}", role, serverId);
     }
 
-    @CacheEvict(value = "channelPerms", allEntries = true)
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     @Transactional
     public void resetRoleToDefault(UUID serverId, UUID userId, ServerMember.Role role) {
         updateRolePermission(serverId, userId, role, Permission.defaultPermissionsFor(role));
@@ -219,7 +217,7 @@ public class PermissionService {
         return CustomRoleSummary.from(entity);
     }
 
-    @CacheEvict(value = "channelPerms", allEntries = true)
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     @Transactional
     public CustomRoleSummary updateCustomRole(UUID serverId, UUID userId, UUID roleId, CustomRoleUpdateRequest req) {
         requirePermission(userId, serverId, Permission.EDIT_SERVER_PERMS);
@@ -238,7 +236,7 @@ public class PermissionService {
         return CustomRoleSummary.from(entity);
     }
 
-    @CacheEvict(value = "channelPerms", allEntries = true)
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     @Transactional
     public void deleteCustomRole(UUID serverId, UUID userId, UUID roleId) {
         requirePermission(userId, serverId, Permission.EDIT_SERVER_PERMS);
@@ -258,7 +256,7 @@ public class PermissionService {
 
     // ── Role assignment ───────────────────────────────────────────────────────
 
-    @CacheEvict(value = "channelPerms", allEntries = true)
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     @Transactional
     public void assignCustomRole(UUID serverId, UUID userId, UUID targetUserId, UUID roleId) {
         requirePermission(userId, serverId, Permission.EDIT_SERVER_PERMS);
@@ -294,7 +292,7 @@ public class PermissionService {
         }
     }
 
-    @CacheEvict(value = "channelPerms", allEntries = true)
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     @Transactional
     public void removeCustomRole(UUID serverId, UUID userId, UUID targetUserId, UUID roleId) {
         requirePermission(userId, serverId, Permission.EDIT_SERVER_PERMS);
@@ -437,6 +435,29 @@ public class PermissionService {
         return viewers;
     }
 
+    /**
+     * The members who may see the channel, as a set that is ready to check against. Cached, and shared by all of them,
+     * so filtering a broadcast or a channel list costs no queries. Everything that changes a role, a permission or who
+     * is a member must evict it (see {@link #membersChanged()}).
+     */
+    public Set<UUID> channelViewers(UUID serverId, UUID channelId) {
+        return self.loadChannelViewers(serverId, channelId);
+    }
+
+    @Cacheable(value = "channelViewers", key = "#serverId + ':' + #channelId")
+    public Set<UUID> loadChannelViewers(UUID serverId, UUID channelId) {
+        return Set.copyOf(self.getChannelViewerIds(serverId, channelId));
+    }
+
+    public boolean canView(UUID userId, UUID serverId, UUID channelId) {
+        return channelViewers(serverId, channelId).contains(userId);
+    }
+
+    /** Call after members were added, removed or given another role outside this class. */
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
+    public void membersChanged() {
+    }
+
     private static boolean applyOverride(boolean current, String perm, List<String> allow, List<String> deny) {
         if (deny != null && deny.contains(perm)) current = false;
         if (allow != null && allow.contains(perm)) current = true;
@@ -457,7 +478,7 @@ public class PermissionService {
         return channelRolePermissionRepository.findByChannelId(channelId);
     }
 
-    @CacheEvict(value = "channelPerms", allEntries = true)
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     public ChannelRolePermission upsertChannelRolePermission(UUID channelId,
                                                               ServerMember.Role role,
                                                               List<String> allowPermissions,
@@ -471,13 +492,13 @@ public class PermissionService {
         return channelRolePermissionRepository.save(entity);
     }
 
-    @CacheEvict(value = "channelPerms", allEntries = true)
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     public void deleteChannelRolePermission(UUID channelId, ServerMember.Role role) {
         channelRolePermissionRepository.deleteById(
                 new ChannelRolePermission.ChannelRolePermissionId(channelId, role));
     }
 
-    @CacheEvict(value = "channelPerms", allEntries = true)
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     public void upsertChannelCustomRolePermission(UUID channelId, UUID customRoleId,
                                                    List<String> allowPermissions,
                                                    List<String> denyPermissions) {
@@ -491,7 +512,7 @@ public class PermissionService {
         channelCustomRolePermissionRepository.save(entity);
     }
 
-    @CacheEvict(value = "channelPerms", allEntries = true)
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     public void deleteChannelCustomRolePermission(UUID channelId, UUID customRoleId) {
         channelCustomRolePermissionRepository.deleteById(
                 new ChannelCustomRolePermission.ChannelCustomRolePermissionId(channelId, customRoleId));
@@ -502,7 +523,7 @@ public class PermissionService {
     }
 
     @Transactional
-    @CacheEvict(value = "channelPerms", allEntries = true)
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     public void deleteChannelPermissions(UUID channelId) {
         channelRolePermissionRepository.deleteByChannelId(channelId);
         channelCustomRolePermissionRepository.deleteByChannelId(channelId);
@@ -519,7 +540,7 @@ public class PermissionService {
         return channelUserPermissionRepository.findByChannelIdAndUserId(channelId, userId);
     }
 
-    @CacheEvict(value = "channelPerms", key = "#userId + ':' + #channelId")
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     public ChannelUserPermission upsertChannelUserPermission(UUID channelId, UUID userId,
                                                               List<String> allowPermissions,
                                                               List<String> denyPermissions) {
@@ -532,7 +553,7 @@ public class PermissionService {
         return channelUserPermissionRepository.save(entity);
     }
 
-    @CacheEvict(value = "channelPerms", key = "#userId + ':' + #channelId")
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     public void deleteChannelUserPermission(UUID channelId, UUID userId) {
         channelUserPermissionRepository.deleteById(
                 new ChannelUserPermission.ChannelUserPermissionId(channelId, userId));

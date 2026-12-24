@@ -1,5 +1,11 @@
 package com.kommserver.websocket.senders;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
+import com.kommserver.websocket.managers.ClientSessionManager;
+import com.kommserver.service.PermissionService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -15,27 +21,69 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class ClientMessageSender {
+
+    private final PermissionService permissionService;
+    private final LegacyPictureSender legacyPictureSender;
 
     // serverId → { userId → WebSocketSession }
     private final Map<UUID, Map<UUID, WebSocketSession>> serverSessions = new ConcurrentHashMap<>();
 
     public void register(UUID serverId, UUID userId, WebSocketSession session) {
-        serverSessions
-                .computeIfAbsent(serverId, k -> new ConcurrentHashMap<>())
-                .put(userId, session);
+        serverSessions.compute(serverId, (k, bucket) -> {
+            if (bucket == null) bucket = new ConcurrentHashMap<>();
+            bucket.put(userId, session);
+            return bucket;
+        });
     }
 
-    public void unregister(UUID serverId, UUID userId, WebSocketSession session) {
+    /** @return false if a newer session had already taken this one's place */
+    public boolean unregister(UUID serverId, UUID userId, WebSocketSession session) {
         Map<UUID, WebSocketSession> bucket = serverSessions.get(serverId);
+        boolean removed = false;
         if (bucket != null) {
             // Only remove if the registered session is still the one being closed.
             // If a duplicate-session eviction already replaced it, keep the new one.
-            bucket.remove(userId, session);
-            if (bucket.isEmpty()) {
-                serverSessions.remove(serverId);
+            removed = bucket.remove(userId, session);
+            serverSessions.computeIfPresent(serverId, (k, b) -> b.isEmpty() ? null : b);
+        }
+        return removed;
+    }
+
+    /**
+     * Sends to the connected members who may see the channel. What happens inside a channel (messages, edits, typing,
+     * reactions, polls) goes through here and never through {@link #broadcastToServer}, which would hand the contents
+     * of a hidden channel to everyone.
+     */
+    public void broadcastToChannelViewers(UUID serverId, UUID channelId, String message) {
+        broadcastToChannelViewers(serverId, channelId, message, null);
+    }
+
+    /**
+     * @param legacy the message with the picture inside, for clients that cannot fetch it themselves (see
+     *               {@link ClientSessionManager#fetchesImages}); null if everyone gets the same
+     */
+    public void broadcastToChannelViewers(UUID serverId, UUID channelId, String message, Supplier<String> legacy) {
+        Map<UUID, WebSocketSession> bucket = serverSessions.getOrDefault(serverId, Map.of());
+        if (bucket.isEmpty()) return;
+        Set<UUID> viewers = permissionService.channelViewers(serverId, channelId);
+        TextMessage text = new TextMessage(message);
+        List<WebSocketSession> inline = new ArrayList<>();
+        for (Map.Entry<UUID, WebSocketSession> entry : bucket.entrySet()) {
+            WebSocketSession s = entry.getValue();
+            if (!viewers.contains(entry.getKey()) || !s.isOpen()) continue;
+            if (legacy != null && !ClientSessionManager.fetchesImages(s)) {
+                inline.add(s);
+                continue;
+            }
+            try {
+                s.sendMessage(text);
+            } catch (Exception e) {
+                log.warn("Failed to send to session={}: {}", s.getId(), e.toString());
             }
         }
+        if (!inline.isEmpty()) legacyPictureSender.send(inline, legacy);
     }
 
     public void broadcastToServer(UUID serverId, String message) {

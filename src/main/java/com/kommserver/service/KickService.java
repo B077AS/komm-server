@@ -1,5 +1,6 @@
 package com.kommserver.service;
 
+import org.springframework.cache.annotation.CacheEvict;
 import com.google.gson.Gson;
 import com.kommserver.model.db.ServerMember;
 import com.kommserver.repository.ServerMemberRepository;
@@ -24,6 +25,7 @@ public class KickService {
     private final ClientMessageSender clientMessageSender;
     private final Gson gson;
 
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     @Transactional
     public void kickUser(UUID serverId, UUID requesterId, UUID targetUserId) {
         if (requesterId.equals(targetUserId)) return;

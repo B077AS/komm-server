@@ -16,7 +16,11 @@
   "rawParts": ["app", "launcher"],
 
   "jvmArgs": [
-    "-Dkomm.data-dir=${home}/data"
+    "-Dkomm.data-dir=${home}/data",
+    "-XX:+IgnoreUnrecognizedVMOptions",
+    "-Xmx512m",
+    "-XX:+UseSerialGC",
+    "-XX:+UseCompactObjectHeaders"
   ],
 
   "branding": {

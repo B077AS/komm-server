@@ -81,8 +81,7 @@ public class ChannelController {
                         boolean isDecoration = t == ChannelSummary.ChannelType.SPACER
                                 || t == ChannelSummary.ChannelType.DIVIDER
                                 || t == ChannelSummary.ChannelType.TITLE;
-                        return isDecoration || permissionService.hasInChannel(
-                                userId, serverId, e.getKey(), Permission.VIEW_CHANNEL);
+                        return isDecoration || permissionService.canView(userId, serverId, e.getKey());
                     })
                     .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
 
@@ -99,10 +98,20 @@ public class ChannelController {
         }
     }
 
+    /** Whether the caller can see this channel of their server, or is connected to it (a member moved into a hidden one). */
+    private boolean canUse(UUID channelId) {
+        UUID serverId = securityUtil.getCurrentServerId();
+        UUID userId = securityUtil.getCurrentUserId();
+        return channelService.getChannelById(serverId, channelId).isPresent()
+                && (permissionService.canView(userId, serverId, channelId)
+                || webrtcRoomsManager.isUserInChannel(serverId, channelId, userId));
+    }
+
     @PutMapping("/{channelId}/read")
     public ResponseEntity<?> markChannelRead(@PathVariable UUID channelId) {
         try {
             UUID userId = securityUtil.getCurrentUserId();
+            if (!canUse(channelId)) return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
             messageService.markChannelRead(userId, channelId);
             return ResponseEntity.noContent().build();
         } catch (Exception e) {
@@ -115,6 +124,7 @@ public class ChannelController {
     public ResponseEntity<?> getConnectedUsers(@PathVariable UUID channelId) {
         try {
             UUID serverId = securityUtil.getCurrentServerId();
+            if (!canUse(channelId)) return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
             Collection<UserSessionEntry> userIds = webrtcRoomsManager.getEntriesInChannel(serverId, channelId);
             return ResponseEntity.ok(userIds);
         } catch (Exception e) {
@@ -146,13 +156,15 @@ public class ChannelController {
      * A slice of the channel's history, oldest → newest, with {@code hasOlder} / {@code hasNewer}.
      * At most one of {@code before} / {@code after} / {@code around} (message ids); none = the newest page.
      * {@code around} includes the message itself, roughly centred in the slice.
+     * {@code images=fetch}: the client downloads pictures itself; otherwise they are inside the answer.
      */
     @GetMapping("/{channelId}/messages")
     public ResponseEntity<?> getMessageWindow(@PathVariable UUID channelId,
                                               @RequestParam(required = false) UUID before,
                                               @RequestParam(required = false) UUID after,
                                               @RequestParam(required = false) UUID around,
-                                              @RequestParam(defaultValue = "50") int limit) {
+                                              @RequestParam(defaultValue = "50") int limit,
+                                              @RequestParam(defaultValue = "inline") String images) {
         try {
             UUID serverId = securityUtil.getCurrentServerId();
             UUID userId = securityUtil.getCurrentUserId();
@@ -170,7 +182,8 @@ public class ChannelController {
                 return ErrorResponse.of(HttpStatus.FORBIDDEN, "Missing permission: VIEW_CHANNEL");
             }
             limit = Math.clamp(limit, 1, 100);
-            var window = messageService.getWindow(channelId, before, after, around, limit, userId);
+            var window = messageService.getWindow(channelId, before, after, around, limit, userId,
+                    !"fetch".equals(images));
             if (window == null) {
                 return ErrorResponse.of(HttpStatus.NOT_FOUND, "Message not found in this channel");
             }
@@ -394,7 +407,12 @@ public class ChannelController {
                             .build())
                     .build();
 
-            clientMessageSender.broadcastToServer(serverId, gson.toJson(msg));
+            String json = gson.toJson(msg);
+            clientMessageSender.broadcastToChannelViewers(serverId, channelId, json);
+            // Members who were moved into a voice channel they cannot see have it on screen too.
+            webrtcRoomsManager.getUsersInChannel(serverId, channelId).stream()
+                    .filter(id -> !permissionService.canView(id, serverId, channelId))
+                    .forEach(id -> clientMessageSender.sendToUser(serverId, id, json));
             return ResponseEntity.ok(updated);
         } catch (IllegalArgumentException e) {
             return ErrorResponse.of(HttpStatus.NOT_FOUND, e.getMessage());

@@ -1,5 +1,6 @@
 package com.kommserver.websocket.managers;
 
+import com.kommserver.websocket.service.UserPingTrackerService;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -40,6 +41,7 @@ public class ClientSessionManager extends TextWebSocketHandler {
     private final ClientMessageSender clientMessageSender;
     private final ServerBanRepository serverBanRepository;
     private final ServerRepository serverRepository;
+    private final UserPingTrackerService userPingTrackerService;
     private final Gson gson;
 
     private Map<WsMessageType, ClientInboundMessageHandler> handlers;
@@ -58,7 +60,7 @@ public class ClientSessionManager extends TextWebSocketHandler {
         if (userId != null && serverId != null) {
             if (serverBanRepository.existsByServerIdAndUserId(serverId, userId)) {
                 log.warn("Banned userId={} rejected for serverId={}", userId, serverId);
-                try { session.close(CloseStatus.POLICY_VIOLATION); } catch (Exception ignored) {}
+                try { session.close(CloseStatus.POLICY_VIOLATION); } catch (Exception _) {}
                 return;
             }
             boolean pendingDeletion = serverRepository.findById(serverId)
@@ -66,7 +68,7 @@ public class ClientSessionManager extends TextWebSocketHandler {
                     .orElse(true); // server row gone → nothing to join
             if (pendingDeletion) {
                 log.warn("Join rejected — serverId={} is pending deletion", serverId);
-                try { session.close(CloseStatus.POLICY_VIOLATION); } catch (Exception ignored) {}
+                try { session.close(CloseStatus.POLICY_VIOLATION); } catch (Exception _) {}
                 return;
             }
             // Evict any existing session for this user on this server (duplicate login).
@@ -89,8 +91,8 @@ public class ClientSessionManager extends TextWebSocketHandler {
         UUID userId = userId(session);
         UUID serverId = serverId(session);
         if (userId != null && serverId != null) {
-            clientMessageSender.unregister(serverId, userId, session);
-            webrtcRoomsManager.clearPendingForcedJoin(userId);
+            boolean wasCurrent = clientMessageSender.unregister(serverId, userId, session);
+            userPingTrackerService.forget(serverId, userId, wasCurrent);
 
             // Capture the voice channel (if any) BEFORE eviction so we can tell the
             // rest of the server the user left — this drives connected-user-card
@@ -99,9 +101,19 @@ public class ClientSessionManager extends TextWebSocketHandler {
             WebrtcRoomsManager.ChannelRef room = webrtcRoomsManager.getCurrentRoomInServer(serverId, userId);
             UserSessionEntry entry = (room != null)
                     ? webrtcRoomsManager.getEntry(serverId, room.channelId(), userId) : null;
+            if (entry != null && entry.getSession() != session) {
+                // The user already joined voice again on a newer connection: that one is not ours to tear down.
+                room = null;
+                entry = null;
+            }
+            if (!wasCurrent && room == null) {
+                log.info("Client disconnected (replaced) — sessionId={} status={}", session.getId(), status);
+                return;
+            }
             boolean wasStreaming = entry != null && entry.isScreenSharingEnabled();
 
-            webrtcRoomsManager.evict(userId).forEach(ref ->
+            if (wasCurrent) webrtcRoomsManager.clearPendingForcedJoin(userId);
+            webrtcRoomsManager.evict(userId, session).forEach(ref ->
                     liveKitTokenService.deleteRoom(ref.serverId(), ref.channelId()));
 
             if (room != null) {
@@ -176,7 +188,7 @@ public class ClientSessionManager extends TextWebSocketHandler {
             }
 
         } catch (IllegalArgumentException e) {
-            log.warn("Unknown message type: {}", message.getPayload());
+            log.warn("Unknown or malformed message from sessionId={}: {}", session.getId(), e.getMessage());
         } catch (Exception e) {
             log.error("Error handling client message", e);
         }
@@ -186,6 +198,14 @@ public class ClientSessionManager extends TextWebSocketHandler {
 
     public static UUID userId(WebSocketSession session) {
         return (UUID) session.getAttributes().get(AuthHandshakeInterceptor.ATTR_USER_ID);
+    }
+
+    /**
+     * Whether the client gets a picture by asking for the attachment. Older ones only show pictures that are inside
+     * the message, which holds up everything else on the connection (pings included) while it is transferred.
+     */
+    public static boolean fetchesImages(WebSocketSession session) {
+        return Boolean.TRUE.equals(session.getAttributes().get(AuthHandshakeInterceptor.ATTR_FETCHES_IMAGES));
     }
 
     public static UUID serverId(WebSocketSession session) {

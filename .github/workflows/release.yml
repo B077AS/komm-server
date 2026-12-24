@@ -1,6 +1,6 @@
 # Release pipeline for komm-server: the server (repo root) and its `kommserver` tool (launcher/), shipped as a
 # self-updating install built with jpack (https://github.com/B077AS/jpack). No Java runtime is bundled: installs run
-# on the machine's Java 21+ (systemJava in src/jpack/jpack.json).
+# on the machine's Java 25+ (systemJava in src/jpack/jpack.json).
 #
 # Release flow (create a GitHub release with a tag like 0.0.9; a leading "v" is stripped):
 #   1. `jars` builds the server jar ONCE (pointed at the production hub) and the launcher jar. Both platform jobs
@@ -66,7 +66,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: zulu
-          java-version: "21"
+          java-version: "25"
           cache: maven
 
       - name: Set version from the tag
@@ -120,7 +120,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: zulu
-          java-version: "21"
+          java-version: "25"
           cache: maven
 
       - uses: actions/download-artifact@v5
@@ -184,7 +184,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: zulu
-          java-version: "21"
+          java-version: "25"
           cache: maven
 
       - uses: actions/download-artifact@v5

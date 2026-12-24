@@ -60,6 +60,6 @@ public class ChannelTypingHandler implements ClientInboundMessageHandler {
                 .payload(outbound)
                 .build();
 
-        clientMessageSender.broadcastToServer(serverId, gson.toJson(msg));
+        clientMessageSender.broadcastToChannelViewers(serverId, typing.getChannelId(), gson.toJson(msg));
     }
 }

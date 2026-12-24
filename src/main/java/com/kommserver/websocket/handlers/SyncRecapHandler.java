@@ -1,5 +1,6 @@
 package com.kommserver.websocket.handlers;
 
+import java.util.ArrayList;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.kommserver.model.db.*;
@@ -166,15 +167,16 @@ public class SyncRecapHandler implements HubInboundMessageHandler {
                 ? List.of()
                 : serverMemberRepository.findByServerIdIn(serverIds);
 
+        List<ServerMember> removed = new ArrayList<>();
+        List<ServerMember> changed = new ArrayList<>();
         for (ServerMember existing : existingMembers) {
             ServerMember.ServerMemberId key = memberId(existing.getServerId(), existing.getUserId());
             ServerMemberPayload incoming = incomingMap.remove(key);
 
             if (incoming == null) {
-                serverMemberRepository.delete(existing);
-                log.debug("SYNC_RECAP: deleted member userId={} from server={}", existing.getUserId(), existing.getServerId());
-            } else {
-                updateMemberIfChanged(existing, incoming);
+                removed.add(existing);
+            } else if (applyMemberChanges(existing, incoming)) {
+                changed.add(existing);
             }
         }
 
@@ -186,31 +188,21 @@ public class SyncRecapHandler implements HubInboundMessageHandler {
                     .joinedAt(newMember.getJoinedAt())
                     .build();
 
-            serverMemberRepository.save(entity);
-            log.debug("SYNC_RECAP: created member userId={} in server={}", newMember.getUserId(), newMember.getServerId());
+            changed.add(entity);
         }
+        // Written together: a big community is a few batches, not one transaction per member.
+        serverMemberRepository.deleteAll(removed);
+        serverMemberRepository.saveAll(changed);
+        permissionService.membersChanged();
 
-        log.info("SYNC_RECAP: {} member(s) synced", incomingMembers.size());
+        log.info("SYNC_RECAP: {} member(s) synced ({} written, {} removed)", incomingMembers.size(), changed.size(), removed.size());
     }
 
-    private void updateMemberIfChanged(ServerMember existing, ServerMemberPayload incoming) {
-        boolean dirty = false;
-
-        if (!Objects.equals(existing.getRole(), incoming.getRole())) {
-            existing.setRole(incoming.getRole());
-            dirty = true;
-        }
-        if (!Objects.equals(existing.getJoinedAt(), incoming.getJoinedAt())) {
-            existing.setJoinedAt(incoming.getJoinedAt());
-            dirty = true;
-        }
-
-        if (dirty) {
-            serverMemberRepository.save(existing);
-            log.debug("SYNC_RECAP: updated member userId={} in server={}", existing.getUserId(), existing.getServerId());
-        } else {
-            log.debug("SYNC_RECAP: member userId={} in server={} unchanged", existing.getUserId(), existing.getServerId());
-        }
+    private boolean applyMemberChanges(ServerMember existing, ServerMemberPayload incoming) {
+        // Not the join date: that column is never updated, so a difference would make every sync write every member.
+        if (Objects.equals(existing.getRole(), incoming.getRole())) return false;
+        existing.setRole(incoming.getRole());
+        return true;
     }
 
     private ServerMember.ServerMemberId memberId(UUID serverId, UUID userId) {

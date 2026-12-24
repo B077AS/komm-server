@@ -35,8 +35,23 @@
         </rollingPolicy>
     </appender>
 
-    <!-- Package-specific Log Levels -->
-    <logger name="com.kommserver" level="DEBUG" />
+    <!-- Written by threads of their own (one target each): a slow disk or console must not hold up requests. Warnings
+         and errors are kept even when a queue is nearly full; if it is completely full, entries are dropped rather than
+         waited for. -->
+    <appender name="ASYNC_CONSOLE" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>4096</queueSize>
+        <neverBlock>true</neverBlock>
+        <appender-ref ref="CONSOLE" />
+    </appender>
+
+    <appender name="ASYNC_FILE" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>4096</queueSize>
+        <neverBlock>true</neverBlock>
+        <appender-ref ref="FILE" />
+    </appender>
+
+    <!-- KOMM_LOG_LEVEL=DEBUG shows the details -->
+    <logger name="com.kommserver" level="${KOMM_LOG_LEVEL:-INFO}" />
     <logger name="com.kommserver.sfu.SfuLauncher" level="INFO" />
     <logger name="livekit" level="INFO" />
     <logger name="org.springframework.web" level="INFO" />
@@ -46,8 +61,8 @@
 
     <!-- Root Logger -->
     <root level="INFO">
-        <appender-ref ref="CONSOLE" />
-        <appender-ref ref="FILE" />
+        <appender-ref ref="ASYNC_CONSOLE" />
+        <appender-ref ref="ASYNC_FILE" />
     </root>
 
 </configuration>

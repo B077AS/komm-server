@@ -8,7 +8,7 @@
 #     uninstall.sh
 #
 # Outside it there is only the `kommserver` command (/usr/local/bin/kommserver) and the systemd unit it registers.
-# Needs Java 21 or newer on the machine (no Java is bundled).
+# Needs Java 25 or newer on the machine (no Java is bundled).
 #
 #   sudo ./install.sh [--prefix DIR] [--data-dir DIR] [--code CODE] [--no-start]
 #
@@ -43,7 +43,7 @@ if [[ ! -x "$FILES/komm-server" ]]; then
   exit 1
 fi
 
-# --- Java 21+ -------------------------------------------------------------------------------------------------------
+# --- Java 25+ -------------------------------------------------------------------------------------------------------
 JAVA=""
 if [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" ]]; then
   JAVA="$JAVA_HOME/bin/java"
@@ -51,12 +51,12 @@ elif command -v java >/dev/null 2>&1; then
   JAVA="$(readlink -f "$(command -v java)")"
 fi
 if [[ -z "$JAVA" ]]; then
-  echo "Java 21 or newer is needed and none was found. Install it first, e.g.: sudo apt install openjdk-21-jre-headless" >&2
+  echo "Java 25 or newer is needed and none was found. Install it first, e.g.: sudo apt install openjdk-25-jre-headless" >&2
   exit 1
 fi
 SPEC="$("$JAVA" -XshowSettings:properties -version 2>&1 | awk -F'= ' '/java.specification.version/ {print $2; exit}')"
-if [[ -z "$SPEC" || "${SPEC%%.*}" -lt 21 ]]; then
-  echo "$JAVA is Java ${SPEC:-?}; komm-server needs 21 or newer. Install it, or point JAVA_HOME at one." >&2
+if [[ -z "$SPEC" || "${SPEC%%.*}" -lt 25 ]]; then
+  echo "$JAVA is Java ${SPEC:-?}; komm-server needs 25 or newer. Install it, or point JAVA_HOME at one." >&2
   exit 1
 fi
 JAVA_HOME_FOUND="$(dirname "$(dirname "$JAVA")")"
