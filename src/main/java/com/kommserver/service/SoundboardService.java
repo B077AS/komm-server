@@ -10,6 +10,7 @@ import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -180,13 +181,12 @@ public class SoundboardService {
             return ErrorResponse.of(HttpStatus.INTERNAL_SERVER_ERROR, "Soundboard file unavailable");
         }
         try {
-            byte[] bytes = Files.readAllBytes(filePath);
             String mime = d.fileType() != null ? d.fileType() : "application/octet-stream";
             return ResponseEntity.ok()
                     .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + d.fileName() + "\"")
                     .contentType(MediaType.parseMediaType(mime))
-                    .contentLength(bytes.length)
-                    .body(bytes);
+                    .contentLength(Files.size(filePath))
+                    .body(new FileSystemResource(filePath));
         } catch (IOException e) {
             log.error("[Soundboard] Failed to read file {}", soundboardId, e);
             return ErrorResponse.of(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to read soundboard");

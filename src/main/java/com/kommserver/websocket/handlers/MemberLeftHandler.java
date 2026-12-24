@@ -1,5 +1,6 @@
 package com.kommserver.websocket.handlers;
 
+import org.springframework.cache.annotation.CacheEvict;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.kommserver.repository.ServerMemberRepository;
@@ -28,6 +29,7 @@ public class MemberLeftHandler implements HubInboundMessageHandler {
     }
 
     @Override
+    @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)
     @Transactional
     public void handle(JsonObject payload) {
         MemberLeftPayload data = gson.fromJson(payload, MemberLeftPayload.class);

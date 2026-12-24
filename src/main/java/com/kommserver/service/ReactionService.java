@@ -58,6 +58,10 @@ public class ReactionService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not connected to the voice channel");
         }
 
+        if (isTextChannel && !permissionService.canView(userId, message.getServerId(), message.getChannelId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Missing permission: VIEW_CHANNEL");
+        }
+
         MessageReaction.MessageReactionId reactionId =
                 new MessageReaction.MessageReactionId(messageId, userId, emoji);
 
@@ -83,7 +87,7 @@ public class ReactionService {
                 .build();
 
         if (isTextChannel) {
-            clientMessageSender.broadcastToServer(message.getServerId(), gson.toJson(wsMessage));
+            clientMessageSender.broadcastToChannelViewers(message.getServerId(), message.getChannelId(), gson.toJson(wsMessage));
         } else {
             webrtcRoomsManager.broadcastToChannel(message.getServerId(), message.getChannelId(), wsMessage);
         }
@@ -105,6 +109,10 @@ public class ReactionService {
 
         if (!isTextChannel && !webrtcRoomsManager.isUserInChannel(message.getServerId(), message.getChannelId(), userId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not connected to the voice channel");
+        }
+
+        if (isTextChannel && !permissionService.canView(userId, message.getServerId(), message.getChannelId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Missing permission: VIEW_CHANNEL");
         }
 
         MessageReaction.MessageReactionId reactionId =
@@ -131,7 +139,7 @@ public class ReactionService {
                 .build();
 
         if (isTextChannel) {
-            clientMessageSender.broadcastToServer(message.getServerId(), gson.toJson(wsMessage));
+            clientMessageSender.broadcastToChannelViewers(message.getServerId(), message.getChannelId(), gson.toJson(wsMessage));
         } else {
             webrtcRoomsManager.broadcastToChannel(message.getServerId(), message.getChannelId(), wsMessage);
         }

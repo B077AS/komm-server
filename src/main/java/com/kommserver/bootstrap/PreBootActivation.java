@@ -357,7 +357,7 @@ public class PreBootActivation {
         Properties props = new Properties();
         try (var in = Files.newInputStream(path)) {
             props.load(in);
-        } catch (IOException ignored) {
+        } catch (IOException _) {
         }
         return props;
     }

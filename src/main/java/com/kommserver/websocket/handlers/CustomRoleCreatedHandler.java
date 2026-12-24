@@ -43,7 +43,7 @@ public class CustomRoleCreatedHandler implements HubInboundMessageHandler {
         if (p.getBaseRole() != null) {
             try {
                 entity.setBaseRole(ServerMember.Role.valueOf(p.getBaseRole()));
-            } catch (IllegalArgumentException ignored) {
+            } catch (IllegalArgumentException _) {
             }
         }
         customRoleRepo.save(entity);

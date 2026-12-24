@@ -296,7 +296,7 @@ public class PollService {
         WsMessage everyone = updateMessage(message, summary);
 
         if (channel.getChannelType() == Channel.ChannelType.TEXT) {
-            clientMessageSender.broadcastToServer(message.getServerId(), gson.toJson(everyone));
+            clientMessageSender.broadcastToChannelViewers(message.getServerId(), message.getChannelId(), gson.toJson(everyone));
         } else {
             webrtcRoomsManager.broadcastToChannel(message.getServerId(), message.getChannelId(), everyone);
         }

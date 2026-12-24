@@ -48,7 +48,7 @@ public class UserDeafenedHandler implements ClientInboundMessageHandler {
                     .type(WsMessageType.USER_DEAFENED)
                     .payload(UserDeafenedPayload.builder().userId(userId).speakerEnabled(false).build())
                     .build();
-            try { session.sendMessage(new TextMessage(gson.toJson(forceDeafen))); } catch (Exception ignored) {}
+            try { session.sendMessage(new TextMessage(gson.toJson(forceDeafen))); } catch (Exception _) {}
             return;
         }
 

@@ -16,7 +16,6 @@ public class GsonConfig {
     @Bean
     public Gson gson() {
         return new GsonBuilder()
-                .setPrettyPrinting()
                 .registerTypeAdapter(LocalDateTime.class,
                         (JsonSerializer<LocalDateTime>) (src, typeOfSrc, context) ->
                                 context.serialize(src.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)))

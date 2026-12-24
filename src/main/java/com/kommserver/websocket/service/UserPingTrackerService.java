@@ -98,6 +98,16 @@ public class UserPingTrackerService {
         log.debug("Unsubscribed observer={} from ping of target={}", observerId, targetUserId);
     }
 
+    /** Drops what a closed connection leaves behind. {@code gone}: the user has no newer connection either. */
+    public void forget(UUID serverId, UUID userId, boolean gone) {
+        if (!gone) return;
+        String key = key(serverId, userId);
+        histories.remove(key);
+        lossByKey.remove(key);
+        subscribers.values().forEach(observers -> observers.remove(userId));
+        subscribers.values().removeIf(Set::isEmpty);
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private String buildUpdate(UUID targetUserId, int pingMs, int lossPct) {

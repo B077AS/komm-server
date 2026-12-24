@@ -108,7 +108,7 @@ public class MessageController {
 
             String contentType = file.getContentType() != null ? file.getContentType() : "application/octet-stream";
             AttachmentUploadResponse response = messageService.uploadChannelAttachment(
-                    channelId, userId, file.getBytes(),
+                    channelId, userId, file,
                     file.getOriginalFilename() != null ? file.getOriginalFilename() : "attachment",
                     contentType);
 

@@ -13,6 +13,7 @@ import org.springframework.web.socket.PingMessage;
 import org.springframework.web.socket.PongMessage;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHandler;
+import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.AbstractWebSocketHandler;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
@@ -83,11 +84,8 @@ public class LiveKitSignalProxy extends AbstractWebSocketHandler implements Hand
     private static final CloseStatus KEEPALIVE_TIMEOUT = CloseStatus.GOING_AWAY.withReason("keepalive timeout");
 
     /** Only checks timestamps and hands sends off to virtual threads, so one thread serves all sessions. */
-    private static final ScheduledExecutorService KEEPALIVE = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "livekit-proxy-keepalive");
-        t.setDaemon(true);
-        return t;
-    });
+    private static final ScheduledExecutorService KEEPALIVE = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().daemon().name("livekit-proxy-keepalive").factory());
 
     private final SfuLauncher sfuLauncher;
 
@@ -213,7 +211,7 @@ public class LiveKitSignalProxy extends AbstractWebSocketHandler implements Hand
     private static void closeQuietly(WebSocketSession session, CloseStatus status) {
         try {
             if (session.isOpen()) session.close(status);
-        } catch (Exception ignored) {
+        } catch (Exception _) {
         }
     }
 
@@ -234,7 +232,7 @@ public class LiveKitSignalProxy extends AbstractWebSocketHandler implements Hand
 
         private final Object lock = new Object();
         private WebSocketSession client;                 // guarded by lock
-        private final Queue<Object> pending = new ArrayDeque<>(); // guarded by lock
+        private final Queue<WebSocketMessage<?>> pending = new ArrayDeque<>(); // guarded by lock
         private boolean closed;                          // guarded by lock
 
         /** java.net.http.WebSocket allows one outstanding send at a time — chain them. */
@@ -256,7 +254,7 @@ public class LiveKitSignalProxy extends AbstractWebSocketHandler implements Hand
                     return;
                 }
                 client = session;
-                Object frame;
+                WebSocketMessage<?> frame;
                 while ((frame = pending.poll()) != null) {
                     deliver(session, frame);
                 }
@@ -321,10 +319,10 @@ public class LiveKitSignalProxy extends AbstractWebSocketHandler implements Hand
                 // Forward a real close frame (LiveKit treats it as the client going away),
                 // then drop the socket whether or not LiveKit answers.
                 sendChain = sendChain
-                        .handle((r, e) -> null)
-                        .thenCompose(v -> w.sendClose(sendableCloseCode(status.getCode()), ""))
+                        .handle((_, _) -> null)
+                        .thenCompose(_ -> w.sendClose(sendableCloseCode(status.getCode()), ""))
                         .orTimeout(5, TimeUnit.SECONDS)
-                        .whenComplete((r, e) -> w.abort());
+                        .whenComplete((_, _) -> w.abort());
             }
         }
 
@@ -343,7 +341,7 @@ public class LiveKitSignalProxy extends AbstractWebSocketHandler implements Hand
             WebSocket w = ws;
             synchronized (lock) {
                 if (closed || w == null) return;
-                sendChain = sendChain.thenCompose(v -> send.apply(w));
+                sendChain = sendChain.thenCompose(_ -> send.apply(w));
                 sendChain.exceptionally(e -> {
                     log.debug("[SFU] Relaying to LiveKit failed: {}", e.toString());
                     failClient(CloseStatus.SERVER_ERROR);
@@ -397,7 +395,7 @@ public class LiveKitSignalProxy extends AbstractWebSocketHandler implements Hand
             failClient(CloseStatus.SERVER_ERROR);
         }
 
-        private void toClient(Object frame) {
+        private void toClient(WebSocketMessage<?> frame) {
             synchronized (lock) {
                 if (closed) return;
                 if (client == null) {
@@ -422,13 +420,9 @@ public class LiveKitSignalProxy extends AbstractWebSocketHandler implements Hand
             if (w != null) w.abort();
         }
 
-        private static void deliver(WebSocketSession session, Object frame) {
+        private static void deliver(WebSocketSession session, WebSocketMessage<?> frame) {
             try {
-                if (frame instanceof BinaryMessage b) {
-                    session.sendMessage(b);
-                } else {
-                    session.sendMessage((TextMessage) frame);
-                }
+                session.sendMessage(frame);
             } catch (Exception e) {
                 // The decorator closes the session itself when its buffer/time limit trips.
                 log.debug("[SFU] Relaying to signal client failed: {}", e.toString());

@@ -75,7 +75,7 @@ public class HubSessionManager extends TextWebSocketHandler {
             }
 
         } catch (IllegalArgumentException e) {
-            log.warn("Unknown message type from hub: {}", message.getPayload());
+            log.warn("Unknown message type from hub: {}", e.getMessage());
         } catch (Exception e) {
             log.error("Error handling hub message", e);
         }

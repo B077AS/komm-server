@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.2.0</version>
+        <version>4.2.1</version>
     </parent>
 
     <groupId>com.komm-server</groupId>
@@ -15,9 +15,8 @@
     <description>komm-server</description>
 
     <properties>
-        <java.version>21</java.version>
+        <java.version>25</java.version>
         <jpack.plugin.version>0.1.3</jpack.plugin.version>
-        <tomcat.version>11.0.30</tomcat.version>
     </properties>
 
     <dependencies>
@@ -57,7 +56,6 @@
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-crypto</artifactId>
-            <version>7.1.2</version>
         </dependency>
         <!-- https://mvnrepository.com/artifact/io.zonky.test/embedded-postgres -->
         <dependency>
@@ -180,7 +178,7 @@
         <!--
             The installable komm-server: mvn -f launcher/pom.xml package, then mvn clean package -Pjpack
             -> target/jpack/image/<platform>/   the install folder (stub, jpack.json, app/, launcher/); no Java runtime:
-                                                it runs on the machine's Java 21+
+                                                it runs on the machine's Java 25+
                target/jpack/release/            what an update is served from: upload ALL of it to the GitHub release
             Settings are in src/jpack/jpack.json. The Linux tarball and the Windows installer wrap the image (see
             packaging/ and .github/workflows/release.yml).
