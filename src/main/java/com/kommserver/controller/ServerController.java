@@ -3,9 +3,11 @@ package com.kommserver.controller;
 import com.kommserver.model.db.Permission;
 import com.kommserver.model.db.Server;
 import com.kommserver.model.dto.response.ErrorResponse;
+import com.kommserver.repository.ServerMemberRepository;
 import com.kommserver.repository.ServerRepository;
 import com.kommserver.security.SecurityUtil;
 import com.kommserver.service.PermissionService;
+import com.kommserver.service.ServerOverviewService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -24,6 +26,24 @@ public class ServerController {
     private final SecurityUtil securityUtil;
     private final PermissionService permissionService;
     private final ServerRepository serverRepository;
+    private final ServerMemberRepository serverMemberRepository;
+    private final ServerOverviewService serverOverviewService;
+
+    /** Permissions, channels, voice users and bots together: what a client needs to open the server. */
+    @GetMapping("/overview")
+    public ResponseEntity<?> getOverview() {
+        try {
+            UUID serverId = securityUtil.getCurrentServerId();
+            UUID userId = securityUtil.getCurrentUserId();
+            if (!serverMemberRepository.existsByServerIdAndUserId(serverId, userId)) {
+                return ErrorResponse.of(HttpStatus.FORBIDDEN, "Not a member of this server");
+            }
+            return ResponseEntity.ok(serverOverviewService.getOverview(serverId, userId));
+        } catch (Exception e) {
+            log.error("Failed to build the server overview: {}", e.getMessage(), e);
+            return ErrorResponse.of(HttpStatus.INTERNAL_SERVER_ERROR, "Error: " + e.getMessage());
+        }
+    }
 
     @PutMapping("/settings")
     public ResponseEntity<?> updateSettings(@RequestBody Map<String, Object> body) {

@@ -7,6 +7,7 @@ import com.kommserver.model.dto.summary.CustomRoleSummary;
 import com.kommserver.model.dto.summary.ServerMemberSummary;
 import com.kommserver.model.dto.summary.ServerPermissionsSummary;
 import com.kommserver.repository.*;
+import com.kommserver.websocket.messages.payloads.ChannelPermissionsUpdatedPayload;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -520,6 +521,21 @@ public class PermissionService {
 
     public List<ChannelCustomRolePermission> getChannelCustomRolePermissions(UUID channelId) {
         return channelCustomRolePermissionRepository.findByChannelId(channelId);
+    }
+
+    /** Role and custom role overrides of several channels, in two queries. Channels without any are left out. */
+    public List<ChannelPermissionsUpdatedPayload> getChannelOverrides(Collection<UUID> channelIds) {
+        if (channelIds.isEmpty()) return List.of();
+        Map<UUID, Map<String, ChannelPermissionsUpdatedPayload.RoleOverride>> byChannel = new HashMap<>();
+        channelRolePermissionRepository.findByChannelIdIn(channelIds).forEach(p ->
+                byChannel.computeIfAbsent(p.getChannelId(), _ -> new HashMap<>()).put(p.getRole().name(),
+                        new ChannelPermissionsUpdatedPayload.RoleOverride(p.getAllowPermissions(), p.getDenyPermissions())));
+        channelCustomRolePermissionRepository.findByChannelIdIn(channelIds).forEach(p ->
+                byChannel.computeIfAbsent(p.getChannelId(), _ -> new HashMap<>()).put(p.getCustomRoleId().toString(),
+                        new ChannelPermissionsUpdatedPayload.RoleOverride(p.getAllowPermissions(), p.getDenyPermissions())));
+        return byChannel.entrySet().stream()
+                .map(e -> new ChannelPermissionsUpdatedPayload(e.getKey(), e.getValue()))
+                .toList();
     }
 
     @Transactional
