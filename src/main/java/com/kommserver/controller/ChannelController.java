@@ -38,10 +38,8 @@ import java.util.Collection;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Slf4j
 @RestController
@@ -69,35 +67,6 @@ public class ChannelController {
                 || (cp >= 0x1F000 && cp <= 0x1FFFF));
     }
 
-    @GetMapping("/list")
-    public ResponseEntity<?> getServerChannels() {
-        try {
-            UUID serverId = securityUtil.getCurrentServerId();
-            UUID userId = securityUtil.getCurrentUserId();
-            Map<UUID, ChannelSummary> all = channelService.getServerChannels(serverId);
-            Map<UUID, ChannelSummary> visible = all.entrySet().stream()
-                    .filter(e -> {
-                        ChannelSummary.ChannelType t = e.getValue().getChannelType();
-                        boolean isDecoration = t == ChannelSummary.ChannelType.SPACER
-                                || t == ChannelSummary.ChannelType.DIVIDER
-                                || t == ChannelSummary.ChannelType.TITLE;
-                        return isDecoration || permissionService.canView(userId, serverId, e.getKey());
-                    })
-                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-
-            Set<UUID> unreadChannelIds = messageService.getUnreadChannelIds(userId, visible.keySet());
-            unreadChannelIds.forEach(id -> {
-                ChannelSummary c = visible.get(id);
-                if (c != null) c.setHasUnread(true);
-            });
-
-            return ResponseEntity.ok(visible);
-        } catch (Exception e) {
-            log.error("Failed to retrieve channels: {}", e.getMessage(), e);
-            return ErrorResponse.of(HttpStatus.INTERNAL_SERVER_ERROR, "Error: " + e.getMessage());
-        }
-    }
-
     /** Whether the caller can see this channel of their server, or is connected to it (a member moved into a hidden one). */
     private boolean canUse(UUID channelId) {
         UUID serverId = securityUtil.getCurrentServerId();
@@ -116,19 +85,6 @@ public class ChannelController {
             return ResponseEntity.noContent().build();
         } catch (Exception e) {
             log.error("Failed to mark channel {} as read: {}", channelId, e.getMessage(), e);
-            return ErrorResponse.of(HttpStatus.INTERNAL_SERVER_ERROR, "Error: " + e.getMessage());
-        }
-    }
-
-    @GetMapping("/{channelId}/users")
-    public ResponseEntity<?> getConnectedUsers(@PathVariable UUID channelId) {
-        try {
-            UUID serverId = securityUtil.getCurrentServerId();
-            if (!canUse(channelId)) return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
-            Collection<UserSessionEntry> userIds = webrtcRoomsManager.getEntriesInChannel(serverId, channelId);
-            return ResponseEntity.ok(userIds);
-        } catch (Exception e) {
-            log.error("Failed to retrieve connected users: {}", e.getMessage(), e);
             return ErrorResponse.of(HttpStatus.INTERNAL_SERVER_ERROR, "Error: " + e.getMessage());
         }
     }
