@@ -1,5 +1,6 @@
 package com.kommserver.websocket.security;
 
+import com.kommserver.websocket.PartialMessageHandler;
 import com.kommserver.sfu.LiveKitSignalProxy;
 import com.kommserver.websocket.SerializedSendHandler;
 import com.kommserver.websocket.managers.ClientSessionManager;
@@ -22,19 +23,26 @@ import org.springframework.web.socket.server.standard.ServletServerContainerFact
 @RequiredArgsConstructor
 public class WebSocketConfig implements WebSocketConfigurer {
 
+    /** The largest thing clients send is a 50,000-character code message, about 300,000 characters once JSON-escaped. */
+    private static final int MAX_CLIENT_MESSAGE_CHARS = 512 * 1024;
+
+    /** LiveKit signaling: SDP offers with several video codecs are the largest messages. */
+    private static final int MAX_SIGNAL_MESSAGE_BYTES = 1024 * 1024;
+
     private final ClientSessionManager clientSessionManager;
     private final AuthHandshakeInterceptor authHandshakeInterceptor;
     private final LiveKitSignalProxy liveKitSignalProxy;
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(new SerializedSendHandler(clientSessionManager), "/ws")
+        registry.addHandler(new SerializedSendHandler(
+                        new PartialMessageHandler(clientSessionManager, MAX_CLIENT_MESSAGE_CHARS)), "/ws")
                 .addInterceptors(authHandshakeInterceptor)
                 .setAllowedOrigins("*");
 
         // LiveKit signaling, relayed to the loopback-only SFU. No app auth here: the
         // LiveKit join token in the query string is the credential, checked by LiveKit.
-        registry.addHandler(liveKitSignalProxy, LiveKitSignalProxy.PATH)
+        registry.addHandler(new PartialMessageHandler(liveKitSignalProxy, MAX_SIGNAL_MESSAGE_BYTES), LiveKitSignalProxy.PATH)
                 .addInterceptors(liveKitSignalProxy)
                 .setAllowedOrigins("*");
     }
@@ -42,13 +50,11 @@ public class WebSocketConfig implements WebSocketConfigurer {
     @Bean
     public ServletServerContainerFactoryBean createWebSocketContainer() {
         ServletServerContainerFactoryBean container = new ServletServerContainerFactoryBean();
-        // Tomcat allocates this buffer in full for every connection, at two bytes a character, so it is sized for
-        // what clients really send: at most a 50,000-character code message, about 300,000 characters once
-        // JSON-escaped. Files are uploaded over HTTP, never through here, and outgoing messages are not limited by it.
-        container.setMaxTextMessageBufferSize(512 * 1024);
-        // LiveKit signaling is binary protobuf; SDP offers with several video codecs, and
-        // join responses in busy rooms, outgrow Tomcat's 8 KB default.
-        container.setMaxBinaryMessageBufferSize(1024 * 1024);
+        // Tomcat allocates both buffers in full for every connection (the text one at two bytes a character), and a
+        // voice user has two connections. This is only the size of one piece, not of the largest message, which
+        // PartialMessageHandler limits per endpoint.
+        container.setMaxTextMessageBufferSize(16 * 1024);
+        container.setMaxBinaryMessageBufferSize(16 * 1024);
         return container;
     }
 }

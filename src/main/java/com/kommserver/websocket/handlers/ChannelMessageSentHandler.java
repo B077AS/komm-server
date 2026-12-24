@@ -1,5 +1,6 @@
 package com.kommserver.websocket.handlers;
 
+import java.util.function.Supplier;
 import com.kommserver.config.DataDir;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -114,6 +115,11 @@ public class ChannelMessageSentHandler implements ClientInboundMessageHandler {
             return;
         }
 
+        if (isTextChannel && !permissionService.canView(userId, serverId, sent.getChannelId())) {
+            log.warn("CHANNEL_MESSAGE_SENT denied: userId={} cannot see channelId={}", userId, sent.getChannelId());
+            return;
+        }
+
         boolean isPoll = sent.getMessageType() == Message.MessageType.POLL;
         List<String> pollOptions = null;
         if (isPoll) {
@@ -124,7 +130,7 @@ public class ChannelMessageSentHandler implements ClientInboundMessageHandler {
         Message saved = isPoll
                 ? pollService.createPollMessage(userId, serverId, sent, pollOptions)
                 : messageService.save(userId, serverId, sent);
-        log.info("Saved message ID: {}", saved.getMessageId());
+        log.debug("Saved message ID: {}", saved.getMessageId());
 
         PollSummary pollSummary = null;
         if (isPoll) {
@@ -133,7 +139,7 @@ public class ChannelMessageSentHandler implements ClientInboundMessageHandler {
         }
 
         // ── Resolve pending attachment ─────────────────────────────────────────
-        String persistedFile64 = null;
+        String persistedPath = null;
         String persistedFileName = null;
         String persistedFileType = null;
         long persistedFileSize = 0;
@@ -158,11 +164,9 @@ public class ChannelMessageSentHandler implements ClientInboundMessageHandler {
                 persistedFileType = pending.getFileType();
                 persistedFileSize = pending.getFileSize();
 
-                if (isImageType(persistedFileType)) {
-                    persistedFile64 = readFileAsBase64(pending.getFilePath());
-                }
+                persistedPath = pending.getFilePath();
 
-                log.info("Attachment linked: path={} size={} type={}", pending.getFilePath(), pending.getFileSize(), pending.getFileType());
+                log.debug("Attachment linked: path={} size={} type={}", pending.getFilePath(), pending.getFileSize(), pending.getFileType());
             }
         }
 
@@ -175,7 +179,8 @@ public class ChannelMessageSentHandler implements ClientInboundMessageHandler {
         String replyToFileType = null;
         if (saved.getRepliedToId() != null) {
             Message repliedTo = messageService.findById(saved.getRepliedToId()).orElse(null);
-            if (repliedTo != null) {
+            // Never quote from another channel: the sender or the readers may not be allowed to see it.
+            if (repliedTo != null && repliedTo.getChannelId().equals(saved.getChannelId())) {
                 replyToSenderId = repliedTo.getSenderId();
                 replyToContent = repliedTo.getContent();
                 replyToMessageType = repliedTo.getMessageType();
@@ -213,7 +218,6 @@ public class ChannelMessageSentHandler implements ClientInboundMessageHandler {
                 .fileName(persistedFileName)
                 .fileType(persistedFileType)
                 .fileSize(persistedFileSize)
-                .file64(persistedFile64)
                 .poll(pollSummary)
                 .build();
 
@@ -221,11 +225,19 @@ public class ChannelMessageSentHandler implements ClientInboundMessageHandler {
                 .type(WsMessageType.CHANNEL_MESSAGE_RECEIVED)
                 .payload(received)
                 .build();
+        String json = gson.toJson(msg);
+        // A picture is not part of the message: whoever wants to see it downloads it. Only older clients, which cannot,
+        // get the message with the picture inside.
+        String picturePath = isImageType(persistedFileType) ? persistedPath : null;
+        Supplier<String> legacy = picturePath == null ? null : () -> {
+            received.setFile64(readFileAsBase64(picturePath));
+            return gson.toJson(msg);
+        };
 
         if (isTextChannel) {
-            clientMessageSender.broadcastToServer(serverId, gson.toJson(msg));
+            clientMessageSender.broadcastToChannelViewers(serverId, sent.getChannelId(), json, legacy);
         } else {
-            webrtcRoomsManager.broadcastToChannel(serverId, sent.getChannelId(), msg);
+            webrtcRoomsManager.broadcastToChannel(serverId, sent.getChannelId(), json, legacy);
         }
 
         dispatchToBots(channel, saved);

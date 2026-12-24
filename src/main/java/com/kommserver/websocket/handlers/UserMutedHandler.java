@@ -48,7 +48,7 @@ public class UserMutedHandler implements ClientInboundMessageHandler {
                     .type(WsMessageType.USER_MUTED)
                     .payload(UserMutedPayload.builder().userId(userId).micEnabled(false).build())
                     .build();
-            try { session.sendMessage(new TextMessage(gson.toJson(forceMute))); } catch (Exception ignored) {}
+            try { session.sendMessage(new TextMessage(gson.toJson(forceMute))); } catch (Exception _) {}
             return;
         }
 

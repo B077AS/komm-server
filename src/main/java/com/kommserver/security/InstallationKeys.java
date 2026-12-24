@@ -16,6 +16,7 @@ import org.bouncycastle.pkcs.PKCS10CertificationRequest;
 import org.bouncycastle.pkcs.jcajce.JcaPKCS10CertificationRequestBuilder;
 
 import java.io.IOException;
+import java.io.Reader;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -82,33 +83,35 @@ public class InstallationKeys {
         log.info("EC P-384 key pair saved to {}", keysDir);
     }
 
-    private static KeyPair load(Path privateFile, Path publicFile) throws Exception {
-        JcaPEMKeyConverter converter = new JcaPEMKeyConverter().setProvider("BC");
+    private static KeyPair load(Path privateFile, Path publicFile) throws IOException {
+        return new KeyPair(readPublicKey(Files.newBufferedReader(publicFile)),
+                readPrivateKey(Files.newBufferedReader(privateFile)));
+    }
 
-        PrivateKey privateKey;
-        try (PEMParser parser = new PEMParser(Files.newBufferedReader(privateFile))) {
-            Object obj = parser.readObject();
-            if (obj instanceof PEMKeyPair) {
-                privateKey = converter.getPrivateKey(((PEMKeyPair) obj).getPrivateKeyInfo());
-            } else if (obj instanceof PrivateKeyInfo) {
-                privateKey = converter.getPrivateKey((PrivateKeyInfo) obj);
-            } else {
-                throw new IllegalArgumentException("Unsupported private key format: " + obj.getClass().getName());
-            }
+    private static PrivateKey readPrivateKey(Reader pem) throws IOException {
+        try (PEMParser parser = new PEMParser(pem)) {
+            PrivateKeyInfo info = switch (parser.readObject()) {
+                case PEMKeyPair pair -> pair.getPrivateKeyInfo();
+                case PrivateKeyInfo key -> key;
+                case null -> throw new IllegalArgumentException("No PEM private key found");
+                case Object other -> throw new IllegalArgumentException(
+                        "Unsupported private key format: " + other.getClass().getName());
+            };
+            return new JcaPEMKeyConverter().setProvider("BC").getPrivateKey(info);
         }
+    }
 
-        PublicKey publicKey;
-        try (PEMParser parser = new PEMParser(Files.newBufferedReader(publicFile))) {
-            Object obj = parser.readObject();
-            if (obj instanceof SubjectPublicKeyInfo) {
-                publicKey = converter.getPublicKey((SubjectPublicKeyInfo) obj);
-            } else if (obj instanceof PEMKeyPair) {
-                publicKey = converter.getPublicKey(((PEMKeyPair) obj).getPublicKeyInfo());
-            } else {
-                throw new IllegalArgumentException("Unsupported public key format: " + obj.getClass().getName());
-            }
+    /** Reads a PEM public key (or the public half of a PEM key pair) and closes the reader. */
+    static PublicKey readPublicKey(Reader pem) throws IOException {
+        try (PEMParser parser = new PEMParser(pem)) {
+            SubjectPublicKeyInfo info = switch (parser.readObject()) {
+                case SubjectPublicKeyInfo key -> key;
+                case PEMKeyPair pair -> pair.getPublicKeyInfo();
+                case null -> throw new IllegalArgumentException("No PEM public key found");
+                case Object other -> throw new IllegalArgumentException(
+                        "Unsupported public key format: " + other.getClass().getName());
+            };
+            return new JcaPEMKeyConverter().setProvider("BC").getPublicKey(info);
         }
-
-        return new KeyPair(publicKey, privateKey);
     }
 }

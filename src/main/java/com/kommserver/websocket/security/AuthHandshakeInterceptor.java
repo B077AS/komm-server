@@ -1,5 +1,6 @@
 package com.kommserver.websocket.security;
 
+import io.jsonwebtoken.Claims;
 import com.kommserver.security.JwtUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +28,10 @@ public class AuthHandshakeInterceptor implements HandshakeInterceptor {
 
     public static final String ATTR_USER_ID = "userId";
     public static final String ATTR_SERVER_ID = "serverId";
+    public static final String ATTR_FETCHES_IMAGES = "fetchesImages";
+
+    /** {@code fetch}: the client downloads pictures itself. Without it, they are put inside the messages. */
+    private static final String IMAGES_HEADER = "X-Komm-Images";
 
     private final JwtUtil jwtUtil;
 
@@ -49,10 +54,12 @@ public class AuthHandshakeInterceptor implements HandshakeInterceptor {
 
         String token = header.substring(7);
         try {
-            UUID userId = jwtUtil.extractUserId(token);
-            UUID serverId = jwtUtil.extractServerId(token);
+            Claims claims = jwtUtil.validateAccessToken(token);
+            UUID userId = UUID.fromString(claims.get("userId", String.class));
+            UUID serverId = UUID.fromString(claims.get("serverId", String.class));
             attributes.put(ATTR_USER_ID, userId);
             attributes.put(ATTR_SERVER_ID, serverId);
+            attributes.put(ATTR_FETCHES_IMAGES, "fetch".equals(request.getHeaders().getFirst(IMAGES_HEADER)));
             return true;
         } catch (Exception e) {
             log.warn("WS handshake rejected — invalid token: {}", e.getMessage());

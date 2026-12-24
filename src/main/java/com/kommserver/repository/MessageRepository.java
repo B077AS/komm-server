@@ -30,6 +30,7 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
     @Query("""
     SELECT m FROM Message m
     WHERE m.channelId = :channelId
+      AND m.sentAt <= :sentAt
       AND (m.sentAt < :sentAt OR (m.sentAt = :sentAt AND m.messageId < :messageId))
     ORDER BY m.sentAt DESC, m.messageId DESC
     """)
@@ -41,6 +42,7 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
     @Query("""
     SELECT m FROM Message m
     WHERE m.channelId = :channelId
+      AND m.sentAt >= :sentAt
       AND (m.sentAt > :sentAt OR (m.sentAt = :sentAt AND m.messageId > :messageId))
     ORDER BY m.sentAt ASC, m.messageId ASC
     """)
@@ -60,12 +62,16 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
     @Query("SELECT m.messageId FROM Message m WHERE m.channelId = :channelId")
     List<UUID> findMessageIdsByChannelId(@Param("channelId") UUID channelId);
 
+    // One index lookup per channel, however long its history is.
     @Query(value = """
-    SELECT * FROM (
-        SELECT m.*, ROW_NUMBER() OVER (PARTITION BY m.channel_id ORDER BY m.sent_at DESC) AS rn
-        FROM messages m
-        WHERE m.channel_id IN (:channelIds)
-    ) ranked WHERE rn = 1
+    SELECT latest.* FROM channels c
+    CROSS JOIN LATERAL (
+        SELECT m.* FROM messages m
+        WHERE m.channel_id = c.channel_id
+        ORDER BY m.sent_at DESC
+        LIMIT 1
+    ) latest
+    WHERE c.channel_id IN (:channelIds)
     """, nativeQuery = true)
     List<Message> findLatestMessagePerChannel(@Param("channelIds") List<UUID> channelIds);
 

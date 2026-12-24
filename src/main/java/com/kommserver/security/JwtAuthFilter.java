@@ -78,9 +78,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     .build();
 
             response.getWriter().write(gson.toJson(errorResponse));
+            return; // answered: the request must not reach the controllers
 
         } catch (Exception e) {
-            log.error("Unexpected error occurred: {}", e.getMessage());
+            log.warn("Rejected API request with an invalid token: {}", e.getMessage());
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setContentType("application/json");
 
@@ -91,6 +92,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     .build();
 
             response.getWriter().write(gson.toJson(errorResponse));
+            return; // answered: the request must not reach the controllers
         }
 
         filterChain.doFilter(request, response);

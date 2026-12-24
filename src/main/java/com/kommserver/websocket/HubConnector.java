@@ -61,7 +61,7 @@ public class HubConnector {
         headers.add("X-Server-Version", appVersionProvider.getVersion());
 
         StandardWebSocketClient client = new StandardWebSocketClient();
-        client.execute(new PartialTextHandler(hubSessionManager, MAX_HUB_MESSAGE_CHARS), headers, URI.create(hubWsUrl))
+        client.execute(new PartialMessageHandler(hubSessionManager, MAX_HUB_MESSAGE_CHARS), headers, URI.create(hubWsUrl))
                 .thenAccept(s -> {
                     this.session = s;
                     log.info("Connected to hub at {}", hubWsUrl);

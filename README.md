@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="Java 21" src="https://img.shields.io/badge/Java-21-orange?logo=openjdk&logoColor=white">
+  <img alt="Java 25" src="https://img.shields.io/badge/Java-25-orange?logo=openjdk&logoColor=white">
   <img alt="Spring Boot 4" src="https://img.shields.io/badge/Spring%20Boot-4-6DB33F?logo=springboot&logoColor=white">
   <img alt="Embedded PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-embedded-4169E1?logo=postgresql&logoColor=white">
   <img alt="LiveKit SFU" src="https://img.shields.io/badge/LiveKit-embedded%20SFU-FF6352">
@@ -43,14 +43,14 @@ Create a new installation in the Komm client: give it a name and pick its ports 
 Both installers are on the [latest release](https://github.com/B077AS/komm-server/releases/latest).
 
 **Windows**
-1. Install Java 21 if you don't have it, e.g. [Eclipse Temurin 21](https://adoptium.net) with "Set JAVA_HOME" ticked.
+1. Install Java 25 if you don't have it, e.g. [Eclipse Temurin 25](https://adoptium.net) with "Set JAVA_HOME" ticked.
 2. Run `Komm-Server-Setup.exe` and paste the verification code when asked.
 
 It installs komm-server as a Windows Service (starts at boot, restarts on crash) in `C:\ProgramData\Komm\Server`, and adds a Start-menu shortcut and a tray icon.
 
 **Linux (systemd)**
 ```bash
-sudo apt install openjdk-21-jre-headless          # Java 21 or newer, if you don't have it
+sudo apt install openjdk-25-jre-headless          # Java 25 or newer, if you don't have it
 curl -LO https://github.com/B077AS/komm-server/releases/latest/download/komm-server-linux-x64.tar.gz
 tar xzf komm-server-linux-x64.tar.gz && cd komm-server-linux-x64
 sudo ./install.sh --code <your verification code>   # leave --code out to be asked
@@ -116,6 +116,18 @@ Your installation turns **online** in the client within seconds. Share an invite
 
 **Updates:** `kommserver update` downloads only what changed (usually just the server jar), swaps it in, restarts, and puts the previous version back automatically if the new one fails to start ([jpack](https://github.com/B077AS/jpack) does this). With Docker a new version is a new image; to stay on a version, use its tag (`ghcr.io/b077as/komm-server:0.0.9`) instead of `latest`. Either way your data is never touched and the database migrates itself.
 
+**Coming from 0.0.15 or older (Java 21):** newer versions need Java 25. Install it before updating; without it the update fails to start and the old version is put back. With Docker there is nothing to do.
+- *Linux:* the command and the service remember the Java they were installed with, so point both at the new one:
+  ```bash
+  sudo apt install openjdk-25-jre-headless
+  J=$(ls -d /usr/lib/jvm/java-25-openjdk-* | head -1)
+  sudo sed -i "s|^export JAVA_HOME=.*|export JAVA_HOME='$J'|" /usr/local/bin/kommserver
+  sudo kommserver install-service && sudo kommserver restart && sudo kommserver update
+  ```
+- *Windows:* install Java 25 with "Set JAVA_HOME" ticked, then in a new Command Prompt opened as Administrator: `kommserver install-service`, `kommserver restart`, `kommserver update`.
+
+**Sharing the machine:** the server's Java heap is limited to 512 MB, however much memory the machine has; its database and voice server come on top. To change the limit, set the environment variable `_JAVA_OPTIONS=-Xmx1g` for the service (`sudo systemctl edit komm-server`), or `JAVA_TOOL_OPTIONS` with Docker.
+
 **What's in the data folder:** `komm-postgres-data/` (the database - your messages), `keys/` (the server's key pair and its hub-issued certificate), `uploads/` (attachments, soundboard audio) and `logs/`. The folder can live elsewhere: `install.sh --data-dir`, or the `KOMM_DATA_DIR` environment variable.
 
 ## If something goes wrong
@@ -167,13 +179,13 @@ mvn clean package -DskipTests -Pjpack      # install folder + update files in ta
 docker build -f docker/Dockerfile -t komm-server .   # image around target/komm-server-*.jar
 ```
 
-- **Running the jar alone:** `java -jar komm-server.jar` (Java 21+) works on its own: it keeps everything in `./data/`, and with the code in `data/setup-token.txt` or `KOMM_SETUP_TOKEN` it activates and serves HTTPS on its first start. It is not a service and does not update itself.
+- **Running the jar alone:** `java -jar komm-server.jar` (Java 25+) works on its own: it keeps everything in `./data/`, and with the code in `data/setup-token.txt` or `KOMM_SETUP_TOKEN` it activates and serves HTTPS on its first start. It is not a service and does not update itself.
 - **A source build points at a local hub** (`http://localhost:8085`, see `api.url` / `websocket.url` in `application.properties`). To develop end to end, run [komm-hub](https://github.com/B077AS/komm-hub) locally and create an installation against it from the client.
 - **Activation** happens in `PreBootActivation`, before Spring starts, so Tomcat is configured with the certificate and ports on the very first boot. A rejected code or an unreachable hub makes it wait (state in `activation.status`), never exit; `StartupValidator` then records the installation. The container health check is the `ready` file, which exists only while the server is up and activated.
 - **Voice address:** the hub's activation answer and an `ADDRESS_UPDATE` message on every connect carry the address players use; `SfuLauncher` writes it as LiveKit's `node_ip` (IPv4 only; `KOMM_NODE_IP` wins) and restarts LiveKit when it changes.
 - **Releases** are built by GitHub Actions (`.github/workflows/release.yml`) when a release is published: the version comes from the tag, the hub URLs are switched to production, the jars are built once, and jobs package them with jpack for Linux and Windows and push the Docker image. Settings: [`src/jpack/jpack.json`](src/jpack/jpack.json), installers: [`packaging/`](packaging/), image: [`docker/`](docker/).
 - **Permissions:** channels have two layers, role-based (`ChannelRolePermission`) and per-user overrides (`ChannelUserPermission`); `PermissionService` merges them, cached for 60 s.
-- **Stack:** Java 21, Spring Boot 4, embedded PostgreSQL ([zonky](https://github.com/zonkyio/embedded-postgres)), embedded [LiveKit](https://livekit.io), JJWT + BouncyCastle, Caffeine, Lombok.
+- **Stack:** Java 25, Spring Boot 4, embedded PostgreSQL ([zonky](https://github.com/zonkyio/embedded-postgres)), embedded [LiveKit](https://livekit.io), JJWT + BouncyCastle, Caffeine, Lombok.
 
 Defaults live in `src/main/resources/application.properties`:
 
