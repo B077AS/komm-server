@@ -71,15 +71,6 @@ public class LiveKitTokenService {
         return mintToken(roomName, userId.toString(), userId.toString());
     }
 
-    /**
-     * Where clients open LiveKit signaling: a path on this server's own API port
-     * (https/wss when TLS is on), proxied to the loopback-only LiveKit by
-     * {@link LiveKitSignalProxy}.
-     */
-    public String getLiveKitUrl() {
-        return LiveKitSignalProxy.PATH;
-    }
-
     // ── Room management ───────────────────────────────────────────────────────
 
     /**

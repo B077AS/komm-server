@@ -29,7 +29,7 @@ import java.security.Security;
 /**
  * The installation's own EC key pair (P-384, PEM files in the keys folder) and the certificate signing request built
  * from it. Plain static code with no Spring in it, because it is needed twice: before the application context exists
- * (activation against the hub, see {@code PreBootActivation}) and by {@link JwtUtil} once it does. Both end up
+ * (activation against the hub, see {@code PreBootActivation}) and by {@link InstallationSigner} once it does. Both end up
  * with the same files.
  */
 @Slf4j

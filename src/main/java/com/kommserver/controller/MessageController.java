@@ -7,9 +7,10 @@ import com.kommserver.model.dto.response.ErrorResponse;
 import com.kommserver.repository.ChannelRepository;
 import com.kommserver.repository.ServerMemberRepository;
 import com.kommserver.security.SecurityUtil;
-import com.kommserver.service.MessageService;
-import com.kommserver.service.PermissionService;
-import com.kommserver.service.ReactionService;
+import com.kommserver.service.chat.MessageService;
+import com.kommserver.service.member.PermissionService;
+import com.kommserver.service.chat.ReactionService;
+import com.kommserver.websocket.managers.WebrtcRoomsManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -32,6 +33,7 @@ public class MessageController {
     private final ChannelRepository channelRepository;
     private final ServerMemberRepository serverMemberRepository;
     private final SecurityUtil securityUtil;
+    private final WebrtcRoomsManager webrtcRoomsManager;
 
     // Channel history: GET /api/channels/{channelId}/messages (ChannelController).
 
@@ -50,6 +52,14 @@ public class MessageController {
 
             Channel channel = channelRepository.findById(message.getChannelId()).orElse(null);
             if (channel == null) return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+
+            // This server's messages only, and only in a channel the caller can see or is connected to
+            UUID serverId = securityUtil.getCurrentServerId();
+            if (!channel.getServerId().equals(serverId)
+                    || !(permissionService.canView(userId, serverId, message.getChannelId())
+                    || webrtcRoomsManager.isUserInChannel(serverId, message.getChannelId(), userId))) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Message not found");
+            }
 
             if (!permissionService.hasInChannel(userId, channel.getServerId(), message.getChannelId(), Permission.ADD_REACTIONS)) {
                 return ErrorResponse.of(HttpStatus.FORBIDDEN, "Missing permission: ADD_REACTIONS");
@@ -96,7 +106,9 @@ public class MessageController {
             if (userId == null) return ErrorResponse.of(HttpStatus.UNAUTHORIZED, "Not authenticated");
 
             Channel channel = channelRepository.findById(channelId).orElse(null);
-            if (channel == null) return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+            if (channel == null || !channel.getServerId().equals(securityUtil.getCurrentServerId())) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+            }
 
             if (!serverMemberRepository.existsByServerIdAndUserId(channel.getServerId(), userId))
                 return ErrorResponse.of(HttpStatus.FORBIDDEN, "Not a member of this server");

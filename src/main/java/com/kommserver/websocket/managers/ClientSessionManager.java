@@ -1,5 +1,6 @@
 package com.kommserver.websocket.managers;
 
+import com.kommserver.security.SessionStore;
 import com.kommserver.websocket.service.UserPingTrackerService;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -11,10 +12,10 @@ import com.kommserver.websocket.interfaces.ClientInboundMessageHandler;
 import com.kommserver.websocket.messages.WsMessage;
 import com.kommserver.websocket.messages.WsMessageType;
 import com.kommserver.websocket.messages.UserSessionEntry;
-import com.kommserver.websocket.messages.payloads.ForceDisconnectPayload;
-import com.kommserver.websocket.messages.payloads.StreamEndedPayload;
-import com.kommserver.websocket.messages.payloads.StreamViewerCountPayload;
-import com.kommserver.websocket.messages.payloads.UserLeftChannelPayload;
+import com.kommserver.websocket.messages.payloads.moderation.ForceDisconnectPayload;
+import com.kommserver.websocket.messages.payloads.voice.StreamEndedPayload;
+import com.kommserver.websocket.messages.payloads.voice.StreamViewerCountPayload;
+import com.kommserver.websocket.messages.payloads.voice.UserLeftChannelPayload;
 import com.kommserver.websocket.security.AuthHandshakeInterceptor;
 import com.kommserver.websocket.senders.ClientMessageSender;
 import jakarta.annotation.PostConstruct;
@@ -40,6 +41,7 @@ public class ClientSessionManager extends TextWebSocketHandler {
     private final LiveKitTokenService liveKitTokenService;
     private final ClientMessageSender clientMessageSender;
     private final ServerBanRepository serverBanRepository;
+    private final SessionStore sessionStore;
     private final ServerRepository serverRepository;
     private final UserPingTrackerService userPingTrackerService;
     private final Gson gson;
@@ -90,6 +92,10 @@ public class ClientSessionManager extends TextWebSocketHandler {
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         UUID userId = userId(session);
         UUID serverId = serverId(session);
+        // The login lasts as long as this connection
+        if (session.getAttributes().get(AuthHandshakeInterceptor.ATTR_TOKEN) instanceof String token) {
+            sessionStore.close(token);
+        }
         if (userId != null && serverId != null) {
             boolean wasCurrent = clientMessageSender.unregister(serverId, userId, session);
             userPingTrackerService.forget(serverId, userId, wasCurrent);

@@ -132,8 +132,8 @@ stream {
 | **komm-server** | The server of a community: channels, messages, voice and files | Who hosts a community |
 | [komm-hub](https://github.com/B077AS/komm-hub) | Accounts, friends, direct messages and the list of servers | [kommvoice.com](https://kommvoice.com), so you don't have to |
 
-On its first start the server gets a certificate from the hub. To join, the app gets a ticket from the hub that is valid for 60 seconds, and connects
-directly to your server with it.
+On its first start the server gets a certificate from the hub. To join, the app connects directly to your server and proves who it is with a key
+that it has just registered at the hub. Your server asks the hub to confirm it.
 
 ## Build it yourself
 
