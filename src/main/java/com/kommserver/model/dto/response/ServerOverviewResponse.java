@@ -4,7 +4,7 @@ import com.kommserver.model.dto.summary.BotSummary;
 import com.kommserver.model.dto.summary.ChannelSummary;
 import com.kommserver.model.dto.summary.ServerPermissionsSummary;
 import com.kommserver.websocket.messages.UserSessionEntry;
-import com.kommserver.websocket.messages.payloads.ChannelPermissionsUpdatedPayload;
+import com.kommserver.websocket.messages.payloads.permission.ChannelPermissionsUpdatedPayload;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;

@@ -3,7 +3,7 @@ package com.kommserver.websocket.service;
 import com.google.gson.Gson;
 import com.kommserver.websocket.messages.WsMessage;
 import com.kommserver.websocket.messages.WsMessageType;
-import com.kommserver.websocket.messages.payloads.UserPingUpdatePayload;
+import com.kommserver.websocket.messages.payloads.ping.UserPingUpdatePayload;
 import com.kommserver.websocket.senders.ClientMessageSender;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,7 +42,7 @@ public class UserPingTrackerService {
     // ── Public API ────────────────────────────────────────────────────────────
 
     /**
-     * Called by {@link com.kommserver.websocket.handlers.PingHandler} whenever a
+     * Called by {@link com.kommserver.websocket.handlers.ping.PingHandler} whenever a
      * client sends a PING that carries a valid {@code lastRttMs}. {@code lossPct}
      * is that same client's self-measured missed-heartbeat rate.
      */

@@ -44,10 +44,20 @@ public class SessionStore {
         return Optional.ofNullable(sessions.get(token));
     }
 
-    /** Its connection closed. */
-    public synchronized void close(String token) {
+    /**
+     * Its connection closed, or it may no longer be used.
+     *
+     * @return false if it had already ended
+     */
+    public synchronized boolean close(String token) {
         Session session = sessions.remove(token);
         if (session != null) tokens.remove(new Member(session.serverId(), session.userId()), token);
+        return session != null;
+    }
+
+    /** The open sessions by token, as they are now. */
+    public synchronized Map<String, Session> snapshot() {
+        return Map.copyOf(sessions);
     }
 
     /** The user was kicked, banned or left. */

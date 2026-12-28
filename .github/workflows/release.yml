@@ -59,11 +59,11 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: zulu
           java-version: "25"
@@ -89,7 +89,7 @@ jobs:
       - name: Build the launcher jar
         run: ./mvnw -B -ntp -f launcher/pom.xml clean package
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: jars
           path: |
@@ -113,17 +113,17 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: zulu
           java-version: "25"
           cache: maven
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: jars
           path: prebuilt
@@ -177,17 +177,17 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: zulu
           java-version: "25"
           cache: maven
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: jars
           path: prebuilt
@@ -210,7 +210,7 @@ jobs:
           grep -q '"runtime": "system"' target/jpack/release/jpack-windows-x64.json
 
       - name: Download WinSW
-        run: curl -fsSL -o target/WinSW-x64.exe https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe
+        run: curl -fsSL -o target/WinSW-x64.exe https://github.com/winsw/winsw/releases/download/v2.15.0/WinSW-x64.exe
 
       - name: Build the installer
         shell: pwsh
@@ -242,12 +242,12 @@ jobs:
       EVENT: ${{ github.event_name }}
       PRERELEASE: ${{ github.event.release.prerelease }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
 
       # The same server jar every other download carries (built once, pointed at the production hub).
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: jars
           path: prebuilt

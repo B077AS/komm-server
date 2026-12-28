@@ -24,8 +24,8 @@ import java.util.HexFormat;
  * The JVM shutdown hook ensures the child process is always killed cleanly.
  * <p>
  * Binary resources expected in src/main/resources/sfu/:
- * livekit_1.13.11_linux_amd64.tar.gz   (contains: livekit-server)
- * livekit_1.13.11_windows_amd64.zip    (contains: livekit-server.exe)
+ * livekit_1.14.1_linux_amd64.tar.gz   (contains: livekit-server)
+ * livekit_1.14.1_windows_amd64.zip    (contains: livekit-server.exe)
  */
 @Slf4j
 @Component
@@ -47,8 +47,8 @@ public class SfuLauncher {
     @Value("${sfu.tcp-port}")
     private int tcpPort;
 
-    private static final String LINUX_RESOURCE = "/sfu/livekit_1.13.11_linux_amd64.tar.gz";
-    private static final String WINDOWS_RESOURCE = "/sfu/livekit_1.13.11_windows_amd64.zip";
+    private static final String LINUX_RESOURCE = "/sfu/livekit_1.14.1_linux_amd64.tar.gz";
+    private static final String WINDOWS_RESOURCE = "/sfu/livekit_1.14.1_windows_amd64.zip";
 
     private static final Path WORK_DIR = com.kommserver.config.DataDir.resolve("sfu");
 

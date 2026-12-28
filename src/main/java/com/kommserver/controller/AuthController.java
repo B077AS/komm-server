@@ -4,7 +4,7 @@ import com.kommserver.security.LoginChallenges;
 import java.util.Map;
 import com.kommserver.model.dto.request.LoginInstallationRequest;
 import com.kommserver.model.dto.response.AuthResponse;
-import com.kommserver.service.AuthService;
+import com.kommserver.service.auth.AuthService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
