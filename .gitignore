@@ -34,3 +34,6 @@ build/
 
 /data/
 /CLAUDE.md
+
+# Holds a verification code
+setup-token.txt
