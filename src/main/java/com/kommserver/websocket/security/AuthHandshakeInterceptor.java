@@ -1,7 +1,7 @@
 package com.kommserver.websocket.security;
 
-import io.jsonwebtoken.Claims;
-import com.kommserver.security.JwtUtil;
+import com.kommserver.security.SessionStore;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -19,7 +19,7 @@ import java.util.UUID;
  * Validates the Bearer token from the {@code Authorization} header before the
  * WebSocket handshake completes.  On success, the resolved {@code userId} is
  * stored in the session attributes so every downstream handler can read it
- * without touching JWT again.
+ * without looking at the token again.
  */
 @Slf4j
 @Component
@@ -28,12 +28,13 @@ public class AuthHandshakeInterceptor implements HandshakeInterceptor {
 
     public static final String ATTR_USER_ID = "userId";
     public static final String ATTR_SERVER_ID = "serverId";
+    public static final String ATTR_TOKEN = "token";
     public static final String ATTR_FETCHES_IMAGES = "fetchesImages";
 
     /** {@code fetch}: the client downloads pictures itself. Without it, they are put inside the messages. */
     private static final String IMAGES_HEADER = "X-Komm-Images";
 
-    private final JwtUtil jwtUtil;
+    private final SessionStore sessionStore;
 
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
@@ -52,20 +53,17 @@ public class AuthHandshakeInterceptor implements HandshakeInterceptor {
             return false;
         }
 
-        String token = header.substring(7);
-        try {
-            Claims claims = jwtUtil.validateAccessToken(token);
-            UUID userId = UUID.fromString(claims.get("userId", String.class));
-            UUID serverId = UUID.fromString(claims.get("serverId", String.class));
-            attributes.put(ATTR_USER_ID, userId);
-            attributes.put(ATTR_SERVER_ID, serverId);
-            attributes.put(ATTR_FETCHES_IMAGES, "fetch".equals(request.getHeaders().getFirst(IMAGES_HEADER)));
-            return true;
-        } catch (Exception e) {
-            log.warn("WS handshake rejected — invalid token: {}", e.getMessage());
+        Optional<SessionStore.Session> session = sessionStore.find(header.substring(7));
+        if (session.isEmpty()) {
+            log.warn("WS handshake rejected — unknown or expired session");
             response.setStatusCode(HttpStatus.UNAUTHORIZED);
             return false;
         }
+        attributes.put(ATTR_USER_ID, session.get().userId());
+        attributes.put(ATTR_SERVER_ID, session.get().serverId());
+        attributes.put(ATTR_TOKEN, header.substring(7));
+        attributes.put(ATTR_FETCHES_IMAGES, "fetch".equals(request.getHeaders().getFirst(IMAGES_HEADER)));
+        return true;
     }
 
     @Override

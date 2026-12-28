@@ -163,6 +163,9 @@ public class PermissionController {
         try {
             UUID serverId = securityUtil.getCurrentServerId();
             UUID userId = securityUtil.getCurrentUserId();
+            if (!channelService.belongsToServer(channelId, serverId)) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+            }
             if (!serverMemberRepository.existsByServerIdAndUserId(serverId, userId)) {
                 return ErrorResponse.of(HttpStatus.FORBIDDEN, "Not a member of this server");
             }
@@ -192,6 +195,9 @@ public class PermissionController {
         try {
             UUID serverId = securityUtil.getCurrentServerId();
             UUID userId = securityUtil.getCurrentUserId();
+            if (!channelService.belongsToServer(channelId, serverId)) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+            }
             if (!permissionService.has(userId, serverId, Permission.EDIT_CHANNEL_PERMS)) {
                 return ErrorResponse.of(HttpStatus.FORBIDDEN, "Missing permission: EDIT_CHANNEL_PERMS");
             }
@@ -220,6 +226,9 @@ public class PermissionController {
         try {
             UUID serverId = securityUtil.getCurrentServerId();
             UUID userId = securityUtil.getCurrentUserId();
+            if (!channelService.belongsToServer(channelId, serverId)) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+            }
             if (!permissionService.has(userId, serverId, Permission.EDIT_CHANNEL_PERMS)) {
                 return ErrorResponse.of(HttpStatus.FORBIDDEN, "Missing permission: EDIT_CHANNEL_PERMS");
             }
@@ -246,6 +255,12 @@ public class PermissionController {
         try {
             UUID serverId = securityUtil.getCurrentServerId();
             UUID userId = securityUtil.getCurrentUserId();
+            if (!channelService.belongsToServer(channelId, serverId)) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+            }
+            if (!permissionService.isCustomRoleOf(customRoleId, serverId)) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Custom role not found");
+            }
             if (!permissionService.has(userId, serverId, Permission.EDIT_CHANNEL_PERMS)) {
                 return ErrorResponse.of(HttpStatus.FORBIDDEN, "Missing permission: EDIT_CHANNEL_PERMS");
             }
@@ -272,6 +287,12 @@ public class PermissionController {
         try {
             UUID serverId = securityUtil.getCurrentServerId();
             UUID userId = securityUtil.getCurrentUserId();
+            if (!channelService.belongsToServer(channelId, serverId)) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+            }
+            if (!permissionService.isCustomRoleOf(customRoleId, serverId)) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Custom role not found");
+            }
             if (!permissionService.has(userId, serverId, Permission.EDIT_CHANNEL_PERMS)) {
                 return ErrorResponse.of(HttpStatus.FORBIDDEN, "Missing permission: EDIT_CHANNEL_PERMS");
             }
@@ -292,6 +313,9 @@ public class PermissionController {
         try {
             UUID serverId = securityUtil.getCurrentServerId();
             UUID userId = securityUtil.getCurrentUserId();
+            if (!channelService.belongsToServer(channelId, serverId)) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+            }
             if (!permissionService.has(userId, serverId, Permission.EDIT_CHANNEL_PERMS)) {
                 return ErrorResponse.of(HttpStatus.FORBIDDEN, "Missing permission: EDIT_CHANNEL_PERMS");
             }
@@ -311,6 +335,9 @@ public class PermissionController {
         try {
             UUID serverId = securityUtil.getCurrentServerId();
             UUID userId = securityUtil.getCurrentUserId();
+            if (!channelService.belongsToServer(channelId, serverId)) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+            }
             if (!permissionService.has(userId, serverId, Permission.EDIT_CHANNEL_PERMS)) {
                 return ErrorResponse.of(HttpStatus.FORBIDDEN, "Missing permission: EDIT_CHANNEL_PERMS");
             }
@@ -338,6 +365,9 @@ public class PermissionController {
         try {
             UUID serverId = securityUtil.getCurrentServerId();
             UUID userId = securityUtil.getCurrentUserId();
+            if (!channelService.belongsToServer(channelId, serverId)) {
+                return ErrorResponse.of(HttpStatus.NOT_FOUND, "Channel not found");
+            }
             if (!permissionService.has(userId, serverId, Permission.EDIT_CHANNEL_PERMS)) {
                 return ErrorResponse.of(HttpStatus.FORBIDDEN, "Missing permission: EDIT_CHANNEL_PERMS");
             }

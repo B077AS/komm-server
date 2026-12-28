@@ -1,5 +1,6 @@
 package com.kommserver.websocket.handlers;
 
+import com.kommserver.security.SessionStore;
 import org.springframework.cache.annotation.CacheEvict;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -22,6 +23,7 @@ public class MemberLeftHandler implements HubInboundMessageHandler {
     private final Gson gson;
     private final ServerMemberRepository serverMemberRepository;
     private final ClientMessageSender clientMessageSender;
+    private final SessionStore sessionStore;
 
     @Override
     public WsMessageType getType() {
@@ -36,6 +38,8 @@ public class MemberLeftHandler implements HubInboundMessageHandler {
 
         serverMemberRepository.findByServerIdAndUserId(data.getServerId(), data.getUserId())
                 .ifPresent(serverMemberRepository::delete);
+        sessionStore.end(data.getServerId(), data.getUserId());
+        clientMessageSender.closeUserSession(data.getServerId(), data.getUserId());
 
         log.info("MEMBER_LEFT: userId={} left server={}", data.getUserId(), data.getServerId());
 

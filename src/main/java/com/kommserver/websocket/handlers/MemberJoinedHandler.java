@@ -1,5 +1,6 @@
 package com.kommserver.websocket.handlers;
 
+import com.kommserver.repository.ServerBanRepository;
 import com.kommserver.service.PermissionService;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -23,6 +24,7 @@ public class MemberJoinedHandler implements HubInboundMessageHandler {
     private final ServerMemberRepository serverMemberRepository;
     private final ClientMessageSender clientMessageSender;
     private final PermissionService permissionService;
+    private final ServerBanRepository serverBanRepository;
 
     @Override
     public WsMessageType getType() {
@@ -35,6 +37,11 @@ public class MemberJoinedHandler implements HubInboundMessageHandler {
 
         if (serverMemberRepository.existsByServerIdAndUserId(data.getServerId(), data.getUserId())) {
             log.debug("MEMBER_JOINED: userId={} already exists in server={}, skipping", data.getUserId(), data.getServerId());
+            return;
+        }
+
+        if (serverBanRepository.existsByServerIdAndUserId(data.getServerId(), data.getUserId())) {
+            log.warn("MEMBER_JOINED: ignoring banned userId={} for server={}", data.getUserId(), data.getServerId());
             return;
         }
 

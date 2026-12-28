@@ -1,5 +1,8 @@
 package com.kommserver.websocket.handlers;
 
+import com.kommserver.websocket.senders.ClientMessageSender;
+import com.kommserver.security.SessionStore;
+import com.kommserver.repository.ServerBanRepository;
 import java.util.ArrayList;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -34,6 +37,9 @@ public class SyncRecapHandler implements HubInboundMessageHandler {
     private final ServerMemberRepository serverMemberRepository;
     private final PermissionService permissionService;
     private final ServerDeletionService serverDeletionService;
+    private final ServerBanRepository serverBanRepository;
+    private final SessionStore sessionStore;
+    private final ClientMessageSender clientMessageSender;
 
     @Override
     public WsMessageType getType() {
@@ -181,6 +187,9 @@ public class SyncRecapHandler implements HubInboundMessageHandler {
         }
 
         for (ServerMemberPayload newMember : incomingMap.values()) {
+            if (serverBanRepository.existsByServerIdAndUserId(newMember.getServerId(), newMember.getUserId())) {
+                continue;
+            }
             ServerMember entity = ServerMember.builder()
                     .serverId(newMember.getServerId())
                     .userId(newMember.getUserId())
@@ -192,6 +201,10 @@ public class SyncRecapHandler implements HubInboundMessageHandler {
         }
         // Written together: a big community is a few batches, not one transaction per member.
         serverMemberRepository.deleteAll(removed);
+        removed.forEach(member -> {
+            sessionStore.end(member.getServerId(), member.getUserId());
+            clientMessageSender.closeUserSession(member.getServerId(), member.getUserId());
+        });
         serverMemberRepository.saveAll(changed);
         permissionService.membersChanged();
 

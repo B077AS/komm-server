@@ -13,7 +13,7 @@ import java.nio.file.Path;
 /**
  * Manages the on-disk TLS material derived from the hub-issued certificate.
  * <p>
- * The installation's private key already lives in {@code keys/} (see {@link JwtUtil});
+ * The installation's private key already lives in {@code keys/} (see {@link InstallationSigner});
  * the hub-signed certificate is stored in the DB at activation time. Embedded Tomcat,
  * however, needs both as files at boot — {@link com.kommserver.config.TlsEnvironmentPostProcessor}
  * turns on {@code server.ssl.*} when the certificate PEM exists on disk. This service

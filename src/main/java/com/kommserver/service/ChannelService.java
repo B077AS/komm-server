@@ -24,6 +24,10 @@ import java.util.stream.Collectors;
 public class ChannelService {
 
     private final ChannelRepository channelRepository;
+
+    public boolean belongsToServer(UUID channelId, UUID serverId) {
+        return channelRepository.findById(channelId).map(c -> c.getServerId().equals(serverId)).orElse(false);
+    }
     private final MessageService messageService;
     private final BotChannelAssignmentRepository botChannelAssignmentRepository;
 

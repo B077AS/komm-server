@@ -255,6 +255,10 @@ public class PermissionService {
         log.info("Deleted custom role {} from serverId={}", roleId, serverId);
     }
 
+    public boolean isCustomRoleOf(UUID roleId, UUID serverId) {
+        return customRoleRepository.findById(roleId).map(r -> r.getServerId().equals(serverId)).orElse(false);
+    }
+
     // ── Role assignment ───────────────────────────────────────────────────────
 
     @CacheEvict(value = {"channelPerms", "channelViewers"}, allEntries = true)

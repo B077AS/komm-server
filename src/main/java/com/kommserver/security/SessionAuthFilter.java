@@ -1,15 +1,13 @@
 package com.kommserver.security;
 
+import java.util.Optional;
 import com.google.gson.Gson;
 import com.kommserver.model.dto.response.ErrorResponse;
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.ExpiredJwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -19,20 +17,17 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
-@Slf4j
 @Component
 @RequiredArgsConstructor
-public class JwtAuthFilter extends OncePerRequestFilter {
+public class SessionAuthFilter extends OncePerRequestFilter {
 
     private final Gson gson;
-    private final JwtUtil jwtUtil;
+    private final SessionStore sessionStore;
 
     /**
-     * The login and refresh endpoints are public, and refresh carries the refresh token in the
-     * Authorization header. Spring Boot also runs this bean outside the security chains, so it has to
-     * step aside here or it would reject that token.
+     * The login endpoints are public. Spring Boot also runs this bean outside the security chains, so it
+     * steps aside here.
      */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -51,49 +46,29 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        String token = header.substring(7);
-        try {
-            Claims claims = jwtUtil.validateAccessToken(token);
-
-            UUID userId = UUID.fromString(claims.getSubject());
-            UUID serverId = UUID.fromString(claims.get("serverId", String.class));
-
-            UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
-                    userId,   // principal is now a UUID
-                    null,
-                    List.of(new SimpleGrantedAuthority("ROLE_USER"))
-            );
-            auth.setDetails(Map.of("serverId", serverId));
-
-            SecurityContextHolder.getContext().setAuthentication(auth);
-
-        } catch (ExpiredJwtException e) {
+        Optional<SessionStore.Session> session = sessionStore.find(header.substring(7));
+        if (session.isEmpty()) {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setContentType("application/json");
 
+            // The client looks for "expired" to know that logging in again will help
             ErrorResponse errorResponse = ErrorResponse.builder()
-                    .message("Token has expired. Please login again.")
+                    .message("Session expired. Please login again.")
                     .error("TOKEN_EXPIRED")
                     .status(401)
                     .build();
 
             response.getWriter().write(gson.toJson(errorResponse));
             return; // answered: the request must not reach the controllers
-
-        } catch (Exception e) {
-            log.warn("Rejected API request with an invalid token: {}", e.getMessage());
-            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-            response.setContentType("application/json");
-
-            ErrorResponse errorResponse = ErrorResponse.builder()
-                    .message("Invalid or malformed token")
-                    .error("INVALID_TOKEN")
-                    .status(401)
-                    .build();
-
-            response.getWriter().write(gson.toJson(errorResponse));
-            return; // answered: the request must not reach the controllers
         }
+
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                session.get().userId(),   // principal is a UUID
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_USER"))
+        );
+        auth.setDetails(Map.of("serverId", session.get().serverId()));
+        SecurityContextHolder.getContext().setAuthentication(auth);
 
         filterChain.doFilter(request, response);
     }

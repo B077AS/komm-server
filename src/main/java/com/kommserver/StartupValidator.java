@@ -5,7 +5,6 @@ import com.kommserver.config.DataDir;
 import com.kommserver.model.db.Installation;
 import com.kommserver.model.dto.response.InstallationValidationResponse;
 import com.kommserver.repository.InstallationRepository;
-import com.kommserver.security.JwtUtil;
 import com.kommserver.security.TlsMaterialService;
 import com.kommserver.sfu.SfuLauncher;
 import com.kommserver.websocket.HubConnector;
@@ -26,7 +25,6 @@ public class StartupValidator implements ApplicationRunner {
 
     private final HubConnector hubConnector;
     private final InstallationRepository installationRepository;
-    private final JwtUtil jwtUtil;
     private final SfuLauncher sfuLauncher;
     private final TlsMaterialService tlsMaterialService;
 
@@ -109,7 +107,6 @@ public class StartupValidator implements ApplicationRunner {
                 .ownerId(activation.getOwnerId())
                 .publicAddress(activation.getPublicAddress())
                 .build());
-        jwtUtil.setHubPublicKeyFromPem(activation.getHubPublicKey());
 
         boolean certWritten = tlsMaterialService.ensureCertificateFile(activation.getCertificate());
         boolean portsWritten = PreBootActivation.writePorts(activation);

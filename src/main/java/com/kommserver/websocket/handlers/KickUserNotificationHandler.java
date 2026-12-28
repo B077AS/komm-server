@@ -1,5 +1,6 @@
 package com.kommserver.websocket.handlers;
 
+import com.kommserver.security.SessionStore;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.kommserver.repository.ServerMemberRepository;
@@ -25,6 +26,7 @@ public class KickUserNotificationHandler implements HubInboundMessageHandler {
     private final Gson gson;
     private final ServerMemberRepository serverMemberRepository;
     private final ClientMessageSender clientMessageSender;
+    private final SessionStore sessionStore;
 
     @Override
     public WsMessageType getType() { return WsMessageType.KICK_USER_NOTIFICATION; }
@@ -47,6 +49,7 @@ public class KickUserNotificationHandler implements HubInboundMessageHandler {
                         .build()).getAsJsonObject())
                 .build());
         clientMessageSender.sendToUser(serverId, targetUserId, forceMsg);
+        sessionStore.end(serverId, targetUserId);
         clientMessageSender.closeUserSession(serverId, targetUserId);
 
         String broadcastMsg = gson.toJson(WsMessage.builder()

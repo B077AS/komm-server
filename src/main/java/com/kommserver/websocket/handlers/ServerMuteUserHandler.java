@@ -49,12 +49,16 @@ public class ServerMuteUserHandler implements ClientInboundMessageHandler {
         ServerMuteUserPayload req = gson.fromJson(payload, ServerMuteUserPayload.class);
         UUID targetId = req.getTargetUserId();
 
+        if (!serverMemberRepository.existsByServerIdAndUserId(serverId, targetId)) {
+            log.warn("Voice moderation: targetId={} is not a member of serverId={}", targetId, serverId);
+            return;
+        }
         serverMemberRepository.findByServerIdAndUserId(serverId, targetId).ifPresent(member -> {
             member.setServerMicEnabled(req.isServerMicEnabled());
             serverMemberRepository.save(member);
         });
 
-        WebrtcRoomsManager.ChannelRef room = webrtcRoomsManager.getCurrentRoom(targetId);
+        WebrtcRoomsManager.ChannelRef room = webrtcRoomsManager.getCurrentRoomInServer(serverId, targetId);
         if (room != null) {
             webrtcRoomsManager.updateServerMic(room.serverId(), room.channelId(), targetId, req.isServerMicEnabled());
         }

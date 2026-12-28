@@ -1,5 +1,6 @@
 package com.kommserver.websocket.handlers;
 
+import com.kommserver.security.SessionStore;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.kommserver.model.db.ServerBan;
@@ -28,6 +29,7 @@ public class BanUserNotificationHandler implements HubInboundMessageHandler {
     private final ServerBanRepository serverBanRepository;
     private final ServerMemberRepository serverMemberRepository;
     private final ClientMessageSender clientMessageSender;
+    private final SessionStore sessionStore;
 
     @Override
     public WsMessageType getType() { return WsMessageType.BAN_USER_NOTIFICATION; }
@@ -58,6 +60,7 @@ public class BanUserNotificationHandler implements HubInboundMessageHandler {
                         .build()).getAsJsonObject())
                 .build());
         clientMessageSender.sendToUser(serverId, targetUserId, forceMsg);
+        sessionStore.end(serverId, targetUserId);
         clientMessageSender.closeUserSession(serverId, targetUserId);
 
         String broadcastMsg = gson.toJson(WsMessage.builder()

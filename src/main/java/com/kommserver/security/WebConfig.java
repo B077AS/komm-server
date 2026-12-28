@@ -21,7 +21,7 @@ import java.util.Arrays;
 @RequiredArgsConstructor
 public class WebConfig implements WebMvcConfigurer {
 
-    private final JwtAuthFilter jwtAuthFilter;
+    private final SessionAuthFilter sessionAuthFilter;
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
@@ -49,7 +49,7 @@ public class WebConfig implements WebMvcConfigurer {
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/login").permitAll()
-                        .requestMatchers("/api/auth/refresh").permitAll()
+                        .requestMatchers("/api/auth/challenge").permitAll()
                         .anyRequest().denyAll()
                 )
                 .exceptionHandling(ex -> ex
@@ -65,7 +65,7 @@ public class WebConfig implements WebMvcConfigurer {
         return http.build();
     }
 
-    // Protected API endpoints - JWT authentication required
+    // Protected API endpoints - session token required
     @Bean
     @Order(2)
     public SecurityFilterChain apiSecurityFilterChain(HttpSecurity http) throws Exception {
@@ -78,7 +78,7 @@ public class WebConfig implements WebMvcConfigurer {
                 .authorizeHttpRequests(auth -> auth
                         .anyRequest().authenticated()
                 )
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(sessionAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, authException) -> {
                             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);

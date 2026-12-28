@@ -1,5 +1,6 @@
 package com.kommserver.service;
 
+import com.kommserver.repository.ChannelRepository;
 import com.kommserver.model.db.Bot;
 import com.kommserver.model.db.BotChannelAssignment;
 import com.kommserver.model.dto.request.BotCreateRequest;
@@ -25,6 +26,7 @@ public class BotService {
 
     private final BotRepository botRepository;
     private final BotChannelAssignmentRepository botChannelAssignmentRepository;
+    private final ChannelRepository channelRepository;
 
     public List<BotSummary> getServerBots(UUID serverId) {
         return botRepository.findByServerId(serverId).stream()
@@ -46,7 +48,7 @@ public class BotService {
         Bot saved = botRepository.save(bot);
 
         if (request.getChannelIds() != null && !request.getChannelIds().isEmpty()) {
-            assignChannelsInternal(saved.getBotId(), saved.getBotType(), request.getChannelIds());
+            assignChannelsInternal(serverId, saved.getBotId(), saved.getBotType(), request.getChannelIds());
         }
 
         log.info("Created bot id={} type={} name={} serverId={}",
@@ -83,7 +85,7 @@ public class BotService {
         Optional<Bot> found = botRepository.findById(botId).filter(b -> b.getServerId().equals(serverId));
         if (found.isEmpty()) return Optional.empty();
 
-        assignChannelsInternal(botId, found.get().getBotType(), channelIds);
+        assignChannelsInternal(serverId, botId, found.get().getBotType(), channelIds);
         log.info("Reassigned bot id={} to {} channel(s), serverId={}", botId, channelIds.size(), serverId);
         return Optional.of(toSummary(found.get()));
     }
@@ -93,8 +95,14 @@ public class BotService {
      * of the same {@link Bot.BotType} running in it — two waifu bots (say) spamming the same
      * channel isn't useful and just doubles the spawn rate unpredictably.
      */
-    private void assignChannelsInternal(UUID botId, Bot.BotType botType, List<UUID> channelIds) {
+    private void assignChannelsInternal(UUID serverId, UUID botId, Bot.BotType botType, List<UUID> channelIds) {
         for (UUID channelId : channelIds) {
+            boolean own = channelRepository.findById(channelId)
+                    .map(c -> c.getServerId().equals(serverId))
+                    .orElse(false);
+            if (!own) {
+                throw new IllegalStateException("That channel is not on this server");
+            }
             List<UUID> otherBotIds = botChannelAssignmentRepository.findByChannelId(channelId).stream()
                     .map(BotChannelAssignment::getBotId)
                     .filter(id -> !id.equals(botId))

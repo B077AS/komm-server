@@ -4,115 +4,111 @@ import com.kommserver.model.db.Installation;
 import com.kommserver.model.dto.request.LoginInstallationRequest;
 import com.kommserver.model.dto.response.AuthResponse;
 import com.kommserver.repository.InstallationRepository;
+import com.kommserver.repository.ServerBanRepository;
 import com.kommserver.repository.ServerMemberRepository;
 import com.kommserver.repository.ServerRepository;
-import com.kommserver.security.JwtUtil;
-import com.kommserver.security.UsedTicketStore;
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.JwtException;
+import com.kommserver.security.LoginChallenges;
+import com.kommserver.security.SessionStore;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * Logs a client in by having it prove it holds a key that the hub knows to be the user's. Nothing the client sends
+ * can be used again: the signature covers a nonce of ours that works once, and names this installation.
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthService {
 
-    private final JwtUtil jwtUtil;
-    private final UsedTicketStore usedTicketStore;
+    private final LoginChallenges challenges;
+    private final SessionStore sessionStore;
+    private final DeviceKeyVerifier deviceKeyVerifier;
     private final InstallationRepository installationRepository;
     private final ServerRepository serverRepository;
     private final ServerMemberRepository serverMemberRepository;
-
-    @Value("${jwt.access-token.expiration}")
-    private int accessTokenExpiration;
+    private final ServerBanRepository serverBanRepository;
 
     public AuthResponse login(LoginInstallationRequest request) {
-        if (request.getTicket() == null || request.getTicket().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ticket is required");
+        UUID userId = request.getUserId();
+        UUID serverId = request.getServerId();
+        if (userId == null || serverId == null || request.getPublicKey() == null
+                || request.getNonce() == null || request.getSignature() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Incomplete login request");
         }
 
-        Claims claims = parseHubTicket(request.getTicket());
-
-        // 1. Token type
-        String type = claims.get("type", String.class);
-        if (!"installation_ticket".equals(type)) {
-            log.warn("Login rejected: wrong token type '{}'", type);
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid ticket type");
+        if (!challenges.consume(request.getNonce())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unknown or expired challenge");
+        }
+        if (!signatureMatches(request, resolveOwnInstallationId())) {
+            log.warn("Login rejected: bad signature for userId={}", userId);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid signature");
         }
 
-        // 2. Replay prevention
-        String jti = claims.get("jti", String.class);
-        if (jti == null || !usedTicketStore.markUsed(jti)) {
-            log.warn("Login rejected: ticket already used or missing jti");
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Ticket already used");
+        requireMayJoin(userId, serverId);
+        if (!deviceKeyVerifier.isRegistered(serverId, userId, request.getPublicKey())) {
+            log.warn("Login rejected: the hub does not know this key for userId={}", userId);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "The hub does not recognise this device");
         }
+        // Again: a kick or ban can have arrived while the hub was being asked.
+        requireMayJoin(userId, serverId);
 
-        // 3. Resolve own installation ID from DB
-        UUID ownInstallationId = resolveOwnInstallationId();
+        log.info("Logged in userId={} serverId={}", userId, serverId);
+        return AuthResponse.builder()
+                .accessToken(sessionStore.open(userId, serverId, request.getPublicKey()))
+                .tokenType("Bearer")
+                .build();
+    }
 
-        // 4. installationId claim must match our own
-        String claimedInstallationId = claims.get("installationId", String.class);
-        if (claimedInstallationId == null || !ownInstallationId.toString().equals(claimedInstallationId)) {
-            log.warn("Login rejected: installationId mismatch — ticket={} own={}",
-                    claimedInstallationId, ownInstallationId);
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Ticket not issued for this installation");
-        }
-
-        // 5. serverId must exist in this installation's DB
-        String rawServerId = claims.get("serverId", String.class);
-        if (rawServerId == null) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Ticket serverId missing");
-        }
-        UUID serverId = UUID.fromString(rawServerId);
-        if (!serverRepository.existsByServerId(serverId)) {
-            log.warn("Login rejected: serverId={} not found in this installation", serverId);
+    private void requireMayJoin(UUID userId, UUID serverId) {
+        boolean open = serverRepository.findById(serverId)
+                .map(s -> !Boolean.TRUE.equals(s.getPendingDeletion()))
+                .orElse(false);
+        if (!open) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Server not found in this installation");
         }
-
-        // 6. userId
-        String ticketUserId = claims.get("userId", String.class);
-        if (ticketUserId == null || ticketUserId.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Ticket userId missing");
+        if (serverBanRepository.existsByServerIdAndUserId(serverId, userId)) {
+            log.warn("Login rejected: userId={} is banned from serverId={}", userId, serverId);
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are banned from this server");
         }
-        UUID userId = UUID.fromString(ticketUserId);
-
-        // 7. User must be a member of the server locally
         if (!serverMemberRepository.existsByServerIdAndUserId(serverId, userId)) {
             log.warn("Login rejected: userId={} is not a member of serverId={}", userId, serverId);
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "User is not a member of this server");
         }
-
-        log.info("Hub ticket valid for userId={} serverId={}", userId, serverId);
-        return buildAuthResponse(userId, claims.getSubject(), serverId);
     }
 
-    public AuthResponse refresh(String token) {
-        Claims claims = jwtUtil.validateLocalToken(token);
+    /** What the client signs. The client builds the same text, see its {@code InstallationAuth}. */
+    static byte[] signedMessage(UUID installationId, UUID serverId, UUID userId, String nonce) {
+        return String.join("\n", "komm-login-v1",
+                        installationId.toString(), serverId.toString(), userId.toString(), nonce)
+                .getBytes(StandardCharsets.UTF_8);
+    }
 
-        if (JwtUtil.TokenType.valueOf(claims.get("type", String.class).toUpperCase())
-                != JwtUtil.TokenType.REFRESH) {
-            throw new IllegalArgumentException("Provided token is not a refresh token");
+    private boolean signatureMatches(LoginInstallationRequest request, UUID installationId) {
+        try {
+            PublicKey key = KeyFactory.getInstance("Ed25519").generatePublic(
+                    new X509EncodedKeySpec(Base64.getDecoder().decode(request.getPublicKey())));
+            Signature verifier = Signature.getInstance("Ed25519");
+            verifier.initVerify(key);
+            verifier.update(signedMessage(installationId, request.getServerId(), request.getUserId(),
+                    request.getNonce()));
+            return verifier.verify(Base64.getDecoder().decode(request.getSignature()));
+        } catch (GeneralSecurityException | IllegalArgumentException e) {
+            return false;
         }
-
-        UUID userId = UUID.fromString(claims.get("userId", String.class));
-        UUID serverId = UUID.fromString(claims.get("serverId", String.class));
-
-        // Re-validate membership on every refresh — catches kicks/bans
-        if (!serverMemberRepository.existsByServerIdAndUserId(serverId, userId)) {
-            log.warn("Refresh rejected: userId={} is no longer a member of serverId={}", userId, serverId);
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "User is no longer a member of this server");
-        }
-
-        log.info("Token refreshed for userId={} serverId={}", userId, serverId);
-        return buildAuthResponse(userId, claims.getSubject(), serverId);
     }
 
     private UUID resolveOwnInstallationId() {
@@ -130,27 +126,5 @@ public class AuthService {
         }
 
         return installations.get(0).getInstallationId();
-    }
-
-    private Claims parseHubTicket(String ticket) {
-        try {
-            return jwtUtil.validateHubToken(ticket);
-        } catch (IllegalStateException e) {
-            log.warn("Login rejected: hub key not available — {}", e.getMessage());
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Installation not registered with hub yet");
-        } catch (JwtException e) {
-            log.warn("Login rejected: invalid hub ticket — {}", e.getMessage());
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired ticket");
-        }
-    }
-
-    private AuthResponse buildAuthResponse(UUID userId, String email, UUID serverId) {
-        return AuthResponse.builder()
-                .accessToken(jwtUtil.generateAccessToken(userId, email, serverId))
-                .refreshToken(jwtUtil.generateRefreshToken(userId, email, serverId))
-                .tokenType("Bearer")
-                .expiresIn(accessTokenExpiration)
-                .build();
     }
 }

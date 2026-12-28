@@ -49,12 +49,16 @@ public class ServerDeafenUserHandler implements ClientInboundMessageHandler {
         ServerDeafenUserPayload req = gson.fromJson(payload, ServerDeafenUserPayload.class);
         UUID targetId = req.getTargetUserId();
 
+        if (!serverMemberRepository.existsByServerIdAndUserId(serverId, targetId)) {
+            log.warn("Voice moderation: targetId={} is not a member of serverId={}", targetId, serverId);
+            return;
+        }
         serverMemberRepository.findByServerIdAndUserId(serverId, targetId).ifPresent(member -> {
             member.setServerSpeakerEnabled(req.isServerSpeakerEnabled());
             serverMemberRepository.save(member);
         });
 
-        WebrtcRoomsManager.ChannelRef room = webrtcRoomsManager.getCurrentRoom(targetId);
+        WebrtcRoomsManager.ChannelRef room = webrtcRoomsManager.getCurrentRoomInServer(serverId, targetId);
         if (room != null) {
             webrtcRoomsManager.updateServerSpeaker(room.serverId(), room.channelId(), targetId, req.isServerSpeakerEnabled());
         }

@@ -1,5 +1,6 @@
 package com.kommserver.service;
 
+import com.kommserver.security.SessionStore;
 import com.kommserver.config.DataDir;
 import com.google.gson.Gson;
 import com.kommserver.model.db.Channel;
@@ -55,6 +56,7 @@ public class ServerDeletionService {
     private final MessageAttachmentRepository messageAttachmentRepository;
     private final MessageReactionRepository messageReactionRepository;
     private final PollService pollService;
+    private final SessionStore sessionStore;
 
     private final PermissionService permissionService;
     private final WebrtcRoomsManager webrtcRoomsManager;
@@ -93,6 +95,8 @@ public class ServerDeletionService {
             clientMessageSender.sendToUser(serverId, userId, forceMsg);
             clientMessageSender.closeUserSession(serverId, userId);
         }
+
+        sessionStore.endServer(serverId);
 
         log.info("SERVER marked for deletion: serverId={} ({} member(s) disconnected)", serverId, online.size());
     }

@@ -2,6 +2,9 @@ package com.kommserver.websocket.messages;
 
 public enum WsMessageType {
     SYNC_RECAP,
+    DEVICE_KEY_CHECK_REQUEST,
+    DEVICE_KEY_CHECK_RESPONSE,
+    USER_SIGNED_OUT,
     ADDRESS_UPDATE,             // hub → installation: the address players are given for this server
     CHANNEL_CREATED,
     CHANNEL_MESSAGE_SENT,
