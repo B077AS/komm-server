@@ -23,6 +23,9 @@ public class E2eeKeyPayload {
     private UUID toUserId;
     /** Sender's base64 X25519 public key (lets the recipient answer with its own key). */
     private String publicKey;
+    /** The sender's device key and signature over {@code publicKey}: relayed, checked by the receiving client. */
+    private String deviceKey;
+    private String signature;
     /** Sender's SFrame participant id for this call. */
     private long participantId;
     /** Key generation, 0..255. */

@@ -68,7 +68,7 @@ import java.util.concurrent.TimeoutException;
 @RequiredArgsConstructor
 public class LiveKitSignalProxy extends AbstractWebSocketHandler implements HandshakeInterceptor {
 
-    /** Path on the API port; also what {@link LiveKitTokenService#getLiveKitUrl()} advertises. */
+    /** Where clients open LiveKit signaling: a path on the API port. */
     public static final String PATH = "/rtc";
 
     private static final String UPSTREAM_ATTR = LiveKitSignalProxy.class.getName() + ".upstream";

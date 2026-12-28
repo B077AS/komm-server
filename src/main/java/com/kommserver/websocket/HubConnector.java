@@ -11,7 +11,6 @@ import com.google.gson.Gson;
 import com.kommserver.config.AppVersionProvider;
 import com.kommserver.model.db.Installation;
 import com.kommserver.repository.InstallationRepository;
-import com.kommserver.security.TlsMaterialService;
 import com.kommserver.websocket.managers.HubSessionManager;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -36,7 +35,6 @@ public class HubConnector {
     private final ReconnectScheduler reconnectScheduler;
     private final InstallationSigner installationSigner;
     private final Gson gson;
-    private final TlsMaterialService tlsMaterialService;
     private final AppVersionProvider appVersionProvider;
 
     @Value("${websocket.url}")
@@ -79,8 +77,6 @@ public class HubConnector {
         headers.add("X-Installation-Id", installationId.toString());
         headers.add("X-Challenge", nonce);
         headers.add("X-Signature", signature);
-        // Tells the hub whether app clients should reach us via wss:// or ws://
-        headers.add("X-Tls-Enabled", String.valueOf(tlsMaterialService.isServingTls()));
         // Diagnostic info only - lets the status page correlate outages with a specific OS/release.
         headers.add("X-Os-Info", osInfo());
         headers.add("X-Server-Version", appVersionProvider.getVersion());

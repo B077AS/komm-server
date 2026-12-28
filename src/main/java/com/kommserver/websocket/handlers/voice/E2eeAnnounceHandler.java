@@ -52,7 +52,8 @@ public class E2eeAnnounceHandler implements ClientInboundMessageHandler {
 
         E2eeAnnouncePayload in = gson.fromJson(payload, E2eeAnnouncePayload.class);
         String publicKey = in.getPublicKey();
-        if (publicKey == null || publicKey.isEmpty() || publicKey.length() > MAX_PUBLIC_KEY_CHARS) {
+        if (publicKey == null || publicKey.isEmpty() || publicKey.length() > MAX_PUBLIC_KEY_CHARS
+                || tooLong(in.getDeviceKey()) || tooLong(in.getSignature())) {
             log.warn("E2EE_ANNOUNCE rejected: bad public key from userId={}", userId);
             return;
         }
@@ -63,6 +64,8 @@ public class E2eeAnnounceHandler implements ClientInboundMessageHandler {
                         .channelId(room.channelId())
                         .userId(userId)
                         .publicKey(publicKey)
+                        .deviceKey(in.getDeviceKey())
+                        .signature(in.getSignature())
                         .build()).getAsJsonObject())
                 .build());
 
@@ -71,5 +74,9 @@ public class E2eeAnnounceHandler implements ClientInboundMessageHandler {
                 clientMessageSender.sendToUser(serverId, entry.getUserId(), json);
             }
         }
+    }
+
+    static boolean tooLong(String proofField) {
+        return proofField != null && proofField.length() > MAX_PUBLIC_KEY_CHARS;
     }
 }

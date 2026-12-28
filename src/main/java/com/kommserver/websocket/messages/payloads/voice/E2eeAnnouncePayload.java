@@ -21,4 +21,7 @@ public class E2eeAnnouncePayload {
     private UUID userId;
     /** Base64 X.509-encoded X25519 public key. Opaque to the server. */
     private String publicKey;
+    /** The sender's device key and signature over {@code publicKey}: relayed, checked by the receiving client. */
+    private String deviceKey;
+    private String signature;
 }

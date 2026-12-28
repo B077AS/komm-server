@@ -55,6 +55,7 @@ public class E2eeKeyHandler implements ClientInboundMessageHandler {
         }
         if (!fits(in.getPublicKey(), E2eeAnnounceHandler.MAX_PUBLIC_KEY_CHARS)
                 || !fits(in.getNonce(), MAX_FIELD_CHARS) || !fits(in.getSealedKey(), MAX_FIELD_CHARS)
+                || E2eeAnnounceHandler.tooLong(in.getDeviceKey()) || E2eeAnnounceHandler.tooLong(in.getSignature())
                 || in.getGeneration() < 0 || in.getGeneration() > 255
                 || in.getParticipantId() < 0 || in.getParticipantId() > 0xFFFF_FFFFL) {
             log.warn("E2EE_KEY rejected: malformed payload from userId={}", userId);
